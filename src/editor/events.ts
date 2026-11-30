@@ -1,10 +1,17 @@
-import type { MapDocument, MapPoint, MapSelection, MapTool } from '../domain/types';
+import type {
+  MapDocument,
+  MapItemSelection,
+  MapPoint,
+  MapSelection,
+  MapTool,
+} from '../domain/types';
 import type { PlanningKind, PlanningValue } from '../domain/planning-updates';
 
 export type EditorEvent =
   | { action: 'camera' }
   | { action: 'hint'; message: string }
   | ({ action: 'select' } & (NonNullable<MapSelection> | { kind: null; id: null }))
+  | { action: 'select-many'; selections: MapItemSelection[] }
   | { action: 'tool'; tool: MapTool }
   | { action: 'drag-commit'; before: MapDocument }
   | { action: 'add-device'; type: string; point?: MapPoint }

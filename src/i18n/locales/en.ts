@@ -173,6 +173,7 @@ export const EnglishMessages = {
   deviceSelected: 'Device selected',
   roomSelected: 'Room selected',
   linkSelected: 'Connection selected',
+  selectedObjects: '{count} items selected',
   searchDevices: 'Search devices',
   searchPlaceholder: 'Search devices…',
   network: 'Network',

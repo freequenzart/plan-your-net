@@ -174,6 +174,7 @@ export const GermanMessages: typeof EnglishMessages = {
   deviceSelected: 'Gerät ausgewählt',
   roomSelected: 'Raum ausgewählt',
   linkSelected: 'Verbindung ausgewählt',
+  selectedObjects: '{count} Elemente ausgewählt',
   searchDevices: 'Geräte suchen',
   searchPlaceholder: 'Geräte suchen…',
   network: 'Netzwerk',

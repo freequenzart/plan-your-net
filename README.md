@@ -121,6 +121,7 @@ The desktop renderer has Node integration disabled, context isolation and Chromi
 On the first launch, an eight-step introduction highlights the actual mode switch, room tool, device library, essential properties, reused components, cable tool, rollout prices, and file menu. It explains the intended workflow without changing the document. Use Next/Back or the arrow keys, Skip, or Escape. Completion/skipping is remembered under `netmap.onboarding.v1`; the question-mark button starts the introduction again. The tour supports both languages and opens the relevant panels on small screens.
 
 - Click a device in the library or drag it onto the canvas. Select and move devices; edit their names, IP addresses/hostnames, types, and colors in the properties panel.
+- In Select mode, drag a rectangle over empty canvas to select enclosed devices, rooms, and connections. Hold Shift to start a selection rectangle over an existing object. Delete removes the selection; Undo restores it.
 - Add custom endpoint types in the device library, choose an icon, and place them like built-in devices. Their definitions are stored in the plan JSON and can also be imported or exported individually.
 - Duplicate and delete are directly below the selected item's heading. Technical details, article/planning information, and coordinates are collapsed by default; their open state is retained while editing the same item. The essential name/type/IP/color controls remain visible.
 - Draw an area with the room tool. Resize selected rooms using their corner handle. Moving a room also moves the devices inside it; deleting a room keeps its devices.
@@ -164,7 +165,7 @@ Prices, cable lengths, quantities, and device specifications are planning values
 - Each control point is listed in the properties panel and can be removed there. **Reset route** returns to automatic routing. Wireless connections are straight by default and become orthogonal when bend points are added.
 - Adding, moving, removing, and resetting points support undo/redo and automatic saving. Points are retained in both JSON and Plan Your Net SVG files. Up to 100 control points are supported per connection.
 - Control points use absolute canvas coordinates. Moving an endpoint recomputes its connecting segments while keeping the control points fixed.
-- Connection labels start at the route midpoint. In **Edit**, drag a label to move it independently; labels remain above all connection lines. Their positions are saved in JSON/SVG, included in **Fit**, and support undo/redo.
+- Connection labels start at the route midpoint. In **Edit**, drag a label to move it independently; labels snap to the canvas grid, remain above all connection lines, and save with the plan. Their positions are included in **Fit** and support undo/redo.
 
 ### Appearance and language
 
