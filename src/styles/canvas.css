@@ -69,6 +69,12 @@ network-canvas[data-tool='connect'] .map-device {
 .map-room .resize-handle {
   cursor: nwse-resize;
 }
+.selection-marquee {
+  pointer-events: none;
+}
+.selection-marquee {
+  pointer-events: none;
+}
 .device-name {
   font: 600 12px var(--font);
   fill: var(--diagram-text);

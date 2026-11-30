@@ -97,6 +97,127 @@ test('TV endpoint is available and can be placed', async ({ page }) => {
     .toBe('tv');
 });
 
+test('marquee selects all enclosed objects and supports delete and undo', async ({ page }) => {
+  const bounds = await page.evaluate(() => {
+    const application = document.querySelector('plan-your-net-app') as HTMLElement & {
+      canvas: { fit: () => void };
+      save: () => void;
+    };
+    application.canvas.fit();
+    application.save();
+    const canvas = document.querySelector('network-canvas svg')!.getBoundingClientRect();
+    const items = [
+      ...document.querySelectorAll<SVGGraphicsElement>(
+        'network-canvas .map-device, network-canvas .map-room, network-canvas .map-link, network-canvas .link-label-group',
+      ),
+    ].map((item) => item.getBoundingClientRect());
+    return {
+      start: {
+        x: Math.max(canvas.left + 2, Math.min(...items.map((item) => item.left)) - 4),
+        y: Math.max(canvas.top + 2, Math.min(...items.map((item) => item.top)) - 4),
+      },
+      end: {
+        x: Math.min(canvas.right - 2, Math.max(...items.map((item) => item.right)) + 4),
+        y: Math.min(canvas.bottom - 2, Math.max(...items.map((item) => item.bottom)) + 4),
+      },
+    };
+  });
+
+  await page.keyboard.down('Shift');
+  await page.mouse.move(bounds.start.x, bounds.start.y);
+  await page.mouse.down();
+  await page.mouse.move(bounds.end.x, bounds.end.y, { steps: 12 });
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const application = document.querySelector('plan-your-net-app') as HTMLElement & {
+          state: { multiSelection: unknown[] };
+        };
+        return application.state.multiSelection.length;
+      }),
+    )
+    .toBe(18);
+  await expect(page.locator('.map-device.is-selected')).toHaveCount(8);
+  await expect(page.locator('.map-room.is-selected')).toHaveCount(3);
+  await expect(page.locator('.map-link.is-selected')).toHaveCount(7);
+
+  await page
+    .locator('network-canvas svg[aria-label="Network plan"]')
+    .click({ position: { x: 2, y: 2 } });
+  await expect(
+    page.locator('.map-device.is-selected, .map-room.is-selected, .map-link.is-selected'),
+  ).toHaveCount(0);
+  await page.keyboard.down('Shift');
+  await page.mouse.move(bounds.start.x, bounds.start.y);
+  await page.mouse.down();
+  await page.mouse.move(bounds.end.x, bounds.end.y, { steps: 12 });
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  await expect(page.locator('.map-device.is-selected')).toHaveCount(8);
+
+  const beforeMove = await page.evaluate(() => {
+    const document = JSON.parse(localStorage.getItem('netmap.document.v1')!) as MapDocument;
+    return {
+      devices: document.devices.map(({ id, x, y }) => ({ id, x, y })),
+      rooms: document.rooms.map(({ id, x, y }) => ({ id, x, y })),
+    };
+  });
+  const firstSelected = await page.locator('.map-device.is-selected').first().boundingBox();
+  expect(firstSelected).not.toBeNull();
+  await page.mouse.move(
+    firstSelected!.x + firstSelected!.width / 2,
+    firstSelected!.y + firstSelected!.height / 2,
+  );
+  await page.mouse.down();
+  await page.mouse.move(
+    firstSelected!.x + firstSelected!.width / 2 + 60,
+    firstSelected!.y + firstSelected!.height / 2 + 36,
+    { steps: 8 },
+  );
+  await page.mouse.up();
+  const afterMove = await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const document = JSON.parse(localStorage.getItem('netmap.document.v1')!) as MapDocument;
+        return {
+          devices: document.devices.map(({ id, x, y }) => ({ id, x, y })),
+          rooms: document.rooms.map(({ id, x, y }) => ({ id, x, y })),
+        };
+      }),
+    )
+    .toMatchObject({ devices: expect.any(Array), rooms: expect.any(Array) })
+    .then(() =>
+      page.evaluate(() => {
+        const document = JSON.parse(localStorage.getItem('netmap.document.v1')!) as MapDocument;
+        return {
+          devices: document.devices.map(({ id, x, y }) => ({ id, x, y })),
+          rooms: document.rooms.map(({ id, x, y }) => ({ id, x, y })),
+        };
+      }),
+    );
+  const deviceOffsets = afterMove.devices.map((device, index) => ({
+    x: device.x - beforeMove.devices[index].x,
+    y: device.y - beforeMove.devices[index].y,
+  }));
+  const roomOffsets = afterMove.rooms.map((room, index) => ({
+    x: room.x - beforeMove.rooms[index].x,
+    y: room.y - beforeMove.rooms[index].y,
+  }));
+  expect(new Set(deviceOffsets.map(({ x, y }) => `${x},${y}`)).size).toBe(1);
+  expect(new Set(roomOffsets.map(({ x, y }) => `${x},${y}`)).size).toBe(1);
+
+  await page.keyboard.press('Delete');
+  await expect(page.locator('.map-device')).toHaveCount(0);
+  await expect(page.locator('.map-room')).toHaveCount(0);
+  await page.keyboard.press('Control+z');
+  await expect(page.locator('.map-device')).toHaveCount(8);
+  await expect(page.locator('.map-room')).toHaveCount(3);
+  await expect(page.locator('.map-link')).toHaveCount(7);
+});
+
 test('custom endpoints are created, placed, exported and individually imported', async ({
   page,
 }) => {
@@ -256,6 +377,12 @@ test('connection labels drag independently, persist, undo, and render above ever
       }, linkId),
     )
     .toMatchObject({ x: expect.any(Number), y: expect.any(Number) });
+  const savedPosition = await page.evaluate((id) => {
+    const document = JSON.parse(localStorage.getItem('netmap.document.v1')!) as MapDocument;
+    return document.links.find((link) => link.id === id)?.labelPosition;
+  }, linkId);
+  expect(savedPosition!.x % 6).toBe(0);
+  expect(savedPosition!.y % 6).toBe(0);
   await expect(label).not.toHaveAttribute('transform', initialTransform || '');
   await expect(page.locator('.floating-toolbar [data-action="undo"]')).toBeEnabled();
   await page.locator('.floating-toolbar [data-action="undo"]').click();

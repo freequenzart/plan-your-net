@@ -95,6 +95,7 @@ export interface DeviceSpecifications {
 }
 export type AppMode = 'edit' | 'view' | 'build';
 export type MapSelection = { kind: 'device' | 'room' | 'link'; id: string } | null;
+export type MapItemSelection = Exclude<MapSelection, null>;
 export type MapTool = 'select' | 'pan' | 'room' | 'connect';
 export interface MapCamera extends MapPoint {
   zoom: number;
@@ -102,6 +103,7 @@ export interface MapCamera extends MapPoint {
 export interface EditorState {
   document: MapDocument;
   selection: MapSelection;
+  multiSelection: MapItemSelection[];
   tool: MapTool;
   editing: boolean;
   mode?: AppMode;

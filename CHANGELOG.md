@@ -1,8 +1,16 @@
 # Changelog
 
-All notable changes are documented here. Versions follow Semantic Versioning. The next prepared release is **1.1.0**; it has not been published by this preparation.
+All notable changes are documented here. Versions follow Semantic Versioning. The next prepared release is **1.2.0**; it has not been published.
 
-## Unreleased
+## 1.2.0 (30.11.2026)
+
+### Added
+
+- Added a distinct open-door symbol for room creation to distinguish it from Fit.
+- Added drag-to-select marquee selection for devices, rooms, and connections, including grouped movement, deletion, and undo.
+- Added 6-pixel grid snapping when moving connection labels.
+
+## 1.1.0 (26.11.2026)
 
 ### Added
 

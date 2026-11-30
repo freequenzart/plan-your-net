@@ -28,6 +28,7 @@ export class PlanYourNetApp extends HTMLElement {
   state: EditorState = {
     document: NetworkModel.demo(),
     selection: null,
+    multiSelection: [],
     tool: 'select',
     editing: true,
     mode: 'edit',
@@ -72,7 +73,7 @@ export class PlanYourNetApp extends HTMLElement {
       <div class="workspace-bar"><div class="breadcrumbs">${t('workspace')} ${icon('chevron-right', 13)}<span>${t('networkPlan')}</span><span class="local-badge"><i></i>${t('localOnly')}</span></div><div class="workspace-actions"><button class="text-button mobile-library" data-action="toggle-palette">${icon('blocks', 16)}${t('library')}</button><button class="text-button mobile-inspector" data-action="toggle-inspector">${icon('sliders-horizontal', 16)}${t('details')}</button><span class="document-count"></span>
       <label class="language-control" title="${t('language')}">${icon('languages', 15)}<select name="language" aria-label="${t('language')}"><option value="de" ${AppSettings.current.language === 'de' ? 'selected' : ''}>DE</option><option value="en" ${AppSettings.current.language === 'en' ? 'selected' : ''}>EN</option></select></label>${iconButton('toggle-theme', 'moon', t('theme'))}${iconButton('tour', 'circle-help', t('tour'))}</div></div>
       <main class="editor-layout"><device-palette></device-palette><section class="canvas-area" aria-label="${t('editor')}"><div class="canvas-title"><span class="canvas-title-icon">${icon('workflow', 17)}</span><span>${t('topology')}</span><span class="canvas-subtitle">${icon('circle', 6)}${t('livePlan')}</span></div>
-      <div class="floating-toolbar" role="toolbar" aria-label="${t('tools')}"><div class="editing-tools">${iconButton('select', 'mouse-pointer-2', t('selectTool'))}${iconButton('pan', 'hand', t('panTool'))}<span class="tool-divider"></span>${iconButton('room', 'scan', t('roomTool'))}${iconButton('connect', 'cable', t('connectTool'))}</div><span class="tool-divider edit-divider"></span>${iconButton('undo', 'undo-2', t('undo'))}${iconButton('redo', 'redo-2', t('redo'))}</div><div class="canvas-mount"></div>
+      <div class="floating-toolbar" role="toolbar" aria-label="${t('tools')}"><div class="editing-tools">${iconButton('select', 'mouse-pointer-2', t('selectTool'))}${iconButton('pan', 'hand', t('panTool'))}<span class="tool-divider"></span>${iconButton('room', 'door-open', t('roomTool'))}${iconButton('connect', 'cable', t('connectTool'))}</div><span class="tool-divider edit-divider"></span>${iconButton('undo', 'undo-2', t('undo'))}${iconButton('redo', 'redo-2', t('redo'))}</div><div class="canvas-mount"></div>
       <div class="canvas-bottom"><div class="canvas-legend">${NetworkModel.media.map((medium) => `<span><i class="${medium === 'wireless' ? 'legend-dash' : medium === 'fiber' ? 'legend-dot fiber-dot' : 'legend-dot'}"></i>${mediumName(medium)}</span>`).join('')}</div><div class="status-color-legend" hidden><span><i class="actual-status-dot"></i>${t('actualState')}</span><span><i class="planned-status-dot"></i>${t('plannedState')}</span></div><div class="zoom-controls">${iconButton('zoom-out', 'minus', t('zoomOut'))}<button class="zoom-value" data-action="reset-zoom" title="${t('resetZoom')}">100 %</button>${iconButton('zoom-in', 'plus', t('zoomIn'))}<span class="tool-divider"></span>${iconButton('fit', 'maximize', t('fit'))}${iconButton('grid', 'grid-2x2', t('toggleGrid'))}</div></div><div class="tool-hint" role="status" hidden></div></section><div class="inspector-mount"></div></main>
       <footer class="status-bar"><span>${icon('shield-check', 13)}<span>${t('privacy')}</span></span><span class="status-selection"></span><span class="version-label">PLAN YOUR NET <span>1.1</span></span></footer>
       <input class="file-input" type="file" accept=".json,.svg,application/json,image/svg+xml" aria-label="${t('import')}"><div class="toast" role="status" hidden></div>
@@ -223,15 +224,17 @@ export class PlanYourNetApp extends HTMLElement {
       });
     const selected = this.querySelector('.status-selection');
     if (selected)
-      selected.textContent = this.state.selection
-        ? t(
-            this.state.selection.kind === 'device'
-              ? 'deviceSelected'
-              : this.state.selection.kind === 'room'
-                ? 'roomSelected'
-                : 'linkSelected',
-          )
-        : t('noSelection');
+      selected.textContent = this.state.multiSelection.length
+        ? t('selectedObjects', { count: this.state.multiSelection.length })
+        : this.state.selection
+          ? t(
+              this.state.selection.kind === 'device'
+                ? 'deviceSelected'
+                : this.state.selection.kind === 'room'
+                  ? 'roomSelected'
+                  : 'linkSelected',
+            )
+          : t('noSelection');
     const hint = this.querySelector('.tool-hint') as HTMLElement | null;
     if (hint) {
       hint.hidden =
@@ -303,6 +306,7 @@ export class PlanYourNetApp extends HTMLElement {
     if (detail.action === 'inspect-device') {
       void this.action('edit');
       this.state.selection = { kind: 'device', id: detail.id };
+      this.state.multiSelection = [];
       if (innerWidth <= 950) this.classList.add('inspector-open');
       this.refresh();
       return;
@@ -371,6 +375,13 @@ export class PlanYourNetApp extends HTMLElement {
     }
     if (detail.action === 'select') {
       this.state.selection = detail.kind && detail.id ? { kind: detail.kind, id: detail.id } : null;
+      this.state.multiSelection = [];
+      this.refresh();
+      return;
+    }
+    if (detail.action === 'select-many') {
+      this.state.selection = null;
+      this.state.multiSelection = detail.selections;
       this.refresh();
       return;
     }
@@ -385,6 +396,7 @@ export class PlanYourNetApp extends HTMLElement {
           y: Math.round(point.y / 10) * 10,
         });
         this.state.selection = { kind: 'device', id: copy.id };
+        this.state.multiSelection = [];
         this.state.tool = 'select';
         this.state.connecting = null;
       });
@@ -427,6 +439,7 @@ export class PlanYourNetApp extends HTMLElement {
           y: Math.round(point.y / 10) * 10,
         });
         this.state.selection = { kind: 'device', id };
+        this.state.multiSelection = [];
         this.state.tool = 'select';
         this.state.connecting = null;
       });
@@ -446,6 +459,7 @@ export class PlanYourNetApp extends HTMLElement {
           height: detail.height,
         });
         this.state.selection = { kind: 'room', id };
+        this.state.multiSelection = [];
         this.state.tool = 'select';
       });
       return;
@@ -483,6 +497,7 @@ export class PlanYourNetApp extends HTMLElement {
           color: NetworkModel.colors[0],
         });
         this.state.selection = { kind: 'link', id };
+        this.state.multiSelection = [];
         this.state.connecting = null;
       });
       return;
@@ -597,6 +612,7 @@ export class PlanYourNetApp extends HTMLElement {
       this.state.tool = 'select';
       this.state.connecting = null;
       this.state.selection = null;
+      this.state.multiSelection = [];
       this.classList.remove('palette-open', 'inspector-open');
       this.refresh();
       requestAnimationFrame(() => this.canvas.render());
@@ -604,6 +620,7 @@ export class PlanYourNetApp extends HTMLElement {
     }
     if (action === 'deselect') {
       this.state.selection = null;
+      this.state.multiSelection = [];
       this.refresh();
       return;
     }
@@ -755,33 +772,43 @@ export class PlanYourNetApp extends HTMLElement {
       to.push(NetworkModel.clone(this.state.document));
       this.state.document = next;
       this.state.selection = null;
+      this.state.multiSelection = [];
       this.state.connecting = null;
       this.save();
       this.refresh();
       return;
     }
-    if (action === 'delete' && this.state.selection) {
-      const selection = this.state.selection;
+    if (action === 'delete' && (this.state.selection || this.state.multiSelection.length)) {
+      const selections = this.state.multiSelection.length
+        ? this.state.multiSelection
+        : this.state.selection
+          ? [this.state.selection]
+          : [];
+      const deviceIds = new Set(
+        selections.filter((item) => item.kind === 'device').map((item) => item.id),
+      );
+      const roomIds = new Set(
+        selections.filter((item) => item.kind === 'room').map((item) => item.id),
+      );
+      const linkIds = new Set(
+        selections.filter((item) => item.kind === 'link').map((item) => item.id),
+      );
       this.change(() => {
-        if (selection.kind === 'device') {
-          this.state.document.devices = this.state.document.devices.filter(
-            (item) => item.id !== selection.id,
-          );
-          this.state.document.links = this.state.document.links.filter(
-            (link) => link.source !== selection.id && link.target !== selection.id,
-          );
-        } else if (selection.kind === 'room') {
-          this.state.document.rooms = this.state.document.rooms.filter(
-            (item) => item.id !== selection.id,
-          );
-          this.state.document.materials?.forEach((item) => {
-            if (item.roomId === selection.id) delete item.roomId;
-          });
-        } else
-          this.state.document.links = this.state.document.links.filter(
-            (item) => item.id !== selection.id,
-          );
+        this.state.document.devices = this.state.document.devices.filter(
+          (item) => !deviceIds.has(item.id),
+        );
+        this.state.document.rooms = this.state.document.rooms.filter(
+          (item) => !roomIds.has(item.id),
+        );
+        this.state.document.links = this.state.document.links.filter(
+          (item) =>
+            !linkIds.has(item.id) && !deviceIds.has(item.source) && !deviceIds.has(item.target),
+        );
+        this.state.document.materials?.forEach((item) => {
+          if (item.roomId && roomIds.has(item.roomId)) delete item.roomId;
+        });
         this.state.selection = null;
+        this.state.multiSelection = [];
         this.state.connecting = null;
       });
       return;
@@ -798,6 +825,7 @@ export class PlanYourNetApp extends HTMLElement {
             `${selected.name.slice(0, 110)} ${t('copySuffix')}`,
           );
           this.state.selection = { kind: 'device', id: copy.id };
+          this.state.multiSelection = [];
           return;
         }
         const copy = {
@@ -809,6 +837,7 @@ export class PlanYourNetApp extends HTMLElement {
         };
         this.state.document.rooms.push(copy);
         this.state.selection = { kind: 'room', id: copy.id };
+        this.state.multiSelection = [];
       });
       return;
     }
@@ -830,6 +859,7 @@ export class PlanYourNetApp extends HTMLElement {
     this.change(() => {
       this.state.document = model;
       this.state.selection = null;
+      this.state.multiSelection = [];
       this.state.connecting = null;
       this.state.tool = 'select';
     });
@@ -839,6 +869,7 @@ export class PlanYourNetApp extends HTMLElement {
     const previous = {
       mode: this.state.mode || 'edit',
       selection: this.state.selection,
+      multiSelection: [...this.state.multiSelection],
       tool: this.state.tool,
       palette: this.classList.contains('palette-open'),
       inspector: this.classList.contains('inspector-open'),
@@ -860,6 +891,7 @@ export class PlanYourNetApp extends HTMLElement {
       () => {
         void this.action(previous.mode);
         this.state.selection = previous.selection;
+        this.state.multiSelection = previous.multiSelection;
         this.state.tool = previous.tool;
         this.classList.toggle('palette-open', previous.palette);
         this.classList.toggle('inspector-open', previous.inspector);

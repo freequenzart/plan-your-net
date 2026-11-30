@@ -2,7 +2,7 @@ import * as NetworkModel from '../domain/model';
 import { deviceIcon } from '../domain/catalog';
 import { isActualState } from '../domain/planning';
 import type { EditorState, MapPoint } from '../domain/types';
-import type { CanvasDrag } from '../editor/types';
+import { CANVAS_GRID_SIZE, type CanvasDrag } from '../editor/types';
 import { t } from '../i18n';
 import { html } from '../ui/html';
 import { diagramColor, icon } from '../ui/templates';
@@ -29,7 +29,9 @@ export function renderDiagram(
   const background = styles.getPropertyValue('--canvas').trim();
   const gridColor = styles.getPropertyValue('--grid-dot').trim() || '#cfd9d6';
   svg.setAttribute('aria-label', t('networkPlan'));
-  const selected = (kind: string, id: string) => selection?.kind === kind && selection.id === id;
+  const selected = (kind: string, id: string) =>
+    (selection?.kind === kind && selection.id === id) ||
+    state.multiSelection.some((item) => item.kind === kind && item.id === id);
   const rooms = model.rooms
     .map(
       (room) =>
@@ -73,6 +75,9 @@ export function renderDiagram(
     })
     .join('');
   let preview = '';
+  if (!exporting && drag?.mode === 'marquee' && previewPoint) {
+    preview = `<rect class="selection-marquee" x="${Math.min(drag.start.x, previewPoint.x)}" y="${Math.min(drag.start.y, previewPoint.y)}" width="${Math.abs(drag.start.x - previewPoint.x)}" height="${Math.abs(drag.start.y - previewPoint.y)}" fill="#4d9b7918" stroke="#4d9b79" stroke-width="1.5" stroke-dasharray="6 4" pointer-events="none"/>`;
+  }
   if (!exporting && drag?.mode === 'room' && previewPoint) {
     const start = drag.start;
     preview = `<rect x="${Math.min(start.x, previewPoint.x)}" y="${Math.min(start.y, previewPoint.y)}" width="${Math.abs(start.x - previewPoint.x)}" height="${Math.abs(start.y - previewPoint.y)}" fill="#167d6710" stroke="#167d67" stroke-dasharray="6 4" rx="10"/>`;
@@ -82,6 +87,6 @@ export function renderDiagram(
     if (source)
       preview += `<path d="M${source.x},${source.y} L${previewPoint.x},${previewPoint.y}" stroke="#167d67" stroke-width="2" stroke-dasharray="6 4"/>`;
   }
-  const gridSize = 24 * camera.zoom;
+  const gridSize = CANVAS_GRID_SIZE * camera.zoom;
   svg.innerHTML = `<defs><pattern id="grid" width="${gridSize}" height="${gridSize}" patternUnits="userSpaceOnUse" x="${camera.x % gridSize}" y="${camera.y % gridSize}"><circle cx="1" cy="1" r=".8" fill="${gridColor}"/></pattern><filter id="node-shadow" x="-30%" y="-30%" width="160%" height="180%"><feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#233d35" flood-opacity=".055"/></filter></defs><rect class="diagram-background" width="100%" height="100%" fill="${state.grid && !exporting ? 'url(#grid)' : background}"/><g class="diagram-content" transform="translate(${camera.x},${camera.y}) scale(${camera.zoom})">${rooms}${links}${devices}${preview}${linkLabels}</g>`;
 }
