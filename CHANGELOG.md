@@ -1,6 +1,25 @@
 # Changelog
 
-All notable changes are documented here. Versions follow Semantic Versioning. The next prepared release is **1.2.0**; it has not been published.
+All notable changes are documented here. Versions follow Semantic Versioning.
+
+
+## 1.3.0 (01.12.2026)
+
+### Added
+
+- Added Ctrl/Cmd-click multiselect for adding and removing individual devices, rooms, and connections.
+- Added hash routes for the Edit, Status, and Build tabs, including direct links and browser Back/Forward navigation.
+- Added shared property editing for marquee-selected devices, rooms, and connections, starting with color.
+- Added distinct turquoise and orange actual/planned status glows around devices, status endpoints on connections, dotted planned cables, and selected-device frames using each device's original color in Status view.
+
+### Changed
+
+- Unified single and multiple selections in the editor state as one selection array, removing the separate primary-selection state.
+- Split the app into header/workspace Web Components and focused document editing, command, and file controllers; separated canvas drag calculations and marquee selection from DOM event handling.
+
+### Fixed
+
+- Restored double-clicking connection routes to add a bend point.
 
 ## 1.2.0 (30.11.2026)
 

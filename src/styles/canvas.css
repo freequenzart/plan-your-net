@@ -60,11 +60,14 @@ network-canvas[data-tool='connect'] .map-device {
 .map-room {
   cursor: pointer;
 }
-.map-device:hover > rect:first-of-type {
-  stroke: #77aa96;
-}
 .map-room text {
   pointer-events: none;
+}
+.map-device .device-frame {
+  transition: stroke-width 120ms ease;
+}
+.map-device:hover .device-frame {
+  stroke-width: 2.5;
 }
 .map-room .resize-handle {
   cursor: nwse-resize;
@@ -198,10 +201,12 @@ network-canvas[data-tool='connect'] .map-device {
   border-radius: 3px;
 }
 .actual-status-dot {
-  background: #39836b;
+  background: #24c6b0;
+  box-shadow: 0 0 8px #24c6b0b8;
 }
 .planned-status-dot {
-  background: #cf8737;
+  background: #ff9f1c;
+  box-shadow: 0 0 7px #ff9f1c80;
 }
 .legend-dot {
   display: inline-block;

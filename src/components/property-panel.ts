@@ -25,7 +25,7 @@ export class PropertyPanel extends HTMLElement {
   }
   update(state: EditorState) {
     const restoreFocus = retainFieldFocus(this);
-    const selection = state.selection;
+    const selection = state.multiSelection.length === 1 ? state.multiSelection[0] : null;
     if (this.selectedId === selection?.id)
       this.querySelectorAll<HTMLDetailsElement>('details[data-section]').forEach((details) => {
         if (details.open) this.sections.add(details.dataset.section || '');
@@ -47,6 +47,30 @@ export class PropertyPanel extends HTMLElement {
     const link = selection?.kind === 'link' ? (item as MapLink | undefined) : undefined;
     const kind = t(device ? 'device' : room ? 'room' : 'link');
     const members = device ? componentMembers(state.document, componentKey(device)) : [];
+    if (state.multiSelection.length > 1) {
+      const selectedItems = state.multiSelection.flatMap((selection) => {
+        const list =
+          selection.kind === 'device'
+            ? state.document.devices
+            : selection.kind === 'room'
+              ? state.document.rooms
+              : state.document.links;
+        const selectedItem = list.find((entry) => entry.id === selection.id);
+        return selectedItem ? [selectedItem] : [];
+      });
+      const firstColor = selectedItems[0]?.color;
+      const commonColor = selectedItems.every((selectedItem) => selectedItem.color === firstColor)
+        ? firstColor
+        : '';
+      this.innerHTML = `<div class="panel-heading"><span>${t('selectedObjects', { count: state.multiSelection.length })}</span>${iconButton('deselect', 'x', t('deselect'))}</div>
+        <div class="selected-heading"><span class="selected-icon" style="color:${commonColor || NetworkModel.colors[0]};background:${commonColor || NetworkModel.colors[0]}10">${icon('layers', 27)}</span><div><h2>${t('selectedObjects', { count: state.multiSelection.length })}</h2></div></div>
+        ${state.editing ? `<div class="selection-actions primary-selection-actions"><button class="button danger" data-action="delete" title="${t('delete')}">${icon('trash-2', 16)}${t('delete')}</button></div>` : ''}
+        <form class="properties"><fieldset ${state.editing ? '' : 'disabled'}>
+        <label>${t('color')}</label><div class="color-options">${NetworkModel.colors.map((color) => `<button type="button" class="swatch ${commonColor === color ? 'active' : ''}" data-color="${color}" style="--swatch:${color}" aria-label="${t('color')} ${color}" aria-pressed="${commonColor === color}">${commonColor === color ? icon('check', 14) : ''}</button>`).join('')}<label class="custom-color" title="${t('customColor')}">${icon('pipette', 17)}<input type="color" name="color" value="${commonColor || firstColor || NetworkModel.colors[0]}" aria-label="${t('customColor')}"></label></div>
+        </fieldset></form>`;
+      restoreFocus();
+      return;
+    }
     if (!item) {
       this.innerHTML = `<div class="panel-heading"><span>${t('overview')}</span>${icon('sliders-horizontal', 17)}</div>
         <div class="overview"><div class="overview-symbol">${icon('network', 29)}</div><h2>${t('allConnected')}</h2><p class="muted">${html(state.document.name)}</p>

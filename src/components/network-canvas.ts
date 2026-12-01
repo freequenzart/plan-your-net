@@ -1,68 +1,20 @@
 import * as NetworkModel from '../domain/model';
-import type { EditorState, MapItemSelection, MapPoint, MapSelection } from '../domain/types';
+import type { EditorState, MapPoint, MapSelection } from '../domain/types';
 import { eventElement, send } from '../editor/events';
-import { LINK_LABEL_GRID_SIZE, type CanvasDrag } from '../editor/types';
+import type { CanvasDrag } from '../editor/types';
 import { t } from '../i18n';
 import { renderDiagram } from '../rendering/diagram';
 import { createSvg } from '../services/svg';
-
-interface SelectionBounds {
-  left: number;
-  top: number;
-  right: number;
-  bottom: number;
-}
-
-function selectionBounds(start: MapPoint, end: MapPoint): SelectionBounds {
-  return {
-    left: Math.min(start.x, end.x),
-    top: Math.min(start.y, end.y),
-    right: Math.max(start.x, end.x),
-    bottom: Math.max(start.y, end.y),
-  };
-}
-
-function containsPoint(bounds: SelectionBounds, point: MapPoint): boolean {
-  return (
-    point.x >= bounds.left &&
-    point.x <= bounds.right &&
-    point.y >= bounds.top &&
-    point.y <= bounds.bottom
-  );
-}
-
-function segmentIntersectsBounds(start: MapPoint, end: MapPoint, bounds: SelectionBounds): boolean {
-  const deltaX = end.x - start.x;
-  const deltaY = end.y - start.y;
-  let minimum = 0;
-  let maximum = 1;
-  for (const [direction, distance] of [
-    [-deltaX, start.x - bounds.left],
-    [deltaX, bounds.right - start.x],
-    [-deltaY, start.y - bounds.top],
-    [deltaY, bounds.bottom - start.y],
-  ]) {
-    if (direction === 0) {
-      if (distance < 0) return false;
-      continue;
-    }
-    const ratio = distance / direction;
-    if (direction < 0) {
-      if (ratio > maximum) return false;
-      minimum = Math.max(minimum, ratio);
-    } else {
-      if (ratio < minimum) return false;
-      maximum = Math.min(maximum, ratio);
-    }
-  }
-  return minimum <= maximum;
-}
+import { selectInBounds } from '../editor/canvas-selection';
+import { applyCanvasDrag } from '../editor/canvas-drag';
 
 export class NetworkCanvas extends HTMLElement {
   initialized = false;
   state: EditorState | null = null;
   svg: SVGSVGElement = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   drag: CanvasDrag | null = null;
+  private lastPointerRouteDblclick = 0;
+  private lastRoutePointer: { id: string; index: number; time: number } | null = null;
   preview: MapPoint | null = null;
   connectedCallback() {
     if (this.initialized) return;
@@ -75,6 +27,35 @@ export class NetworkCanvas extends HTMLElement {
     this.svg.addEventListener('pointermove', (event) => this.pointerMove(event));
     this.svg.addEventListener('pointerup', (event) => this.pointerUp(event));
     this.svg.addEventListener('pointercancel', () => this.cancel());
+    this.svg.addEventListener('click', (event) => {
+      if (!this.state?.editing || event.detail < 2) return;
+      if (Date.now() - this.lastPointerRouteDblclick < 500) return;
+      const linkElement = eventElement(event)?.closest('[data-kind="link"]');
+      if (!(linkElement instanceof SVGElement) || !linkElement.dataset.id) return;
+      const routeSegment = eventElement(event)?.closest('[data-route-index]');
+      send(this, {
+        action: 'add-waypoint',
+        id: linkElement.dataset.id,
+        point: this.point(event.clientX, event.clientY),
+        index: routeSegment instanceof SVGElement ? Number(routeSegment.dataset.routeIndex) : 0,
+      });
+    });
+    this.svg.addEventListener('dblclick', (event) => {
+      if (!this.state?.editing) return;
+      if (Date.now() - this.lastPointerRouteDblclick < 500) return;
+      const routeSegment = eventElement(event)?.closest('[data-route-index]');
+      const linkElement = eventElement(event)?.closest('[data-kind="link"]');
+      if (!(routeSegment instanceof SVGElement) || !(linkElement instanceof SVGElement)) return;
+      const linkId = linkElement.dataset.id;
+      if (!linkId) return;
+      event.preventDefault();
+      send(this, {
+        action: 'add-waypoint',
+        id: linkId,
+        point: this.point(event.clientX, event.clientY),
+        index: Number(routeSegment.dataset.routeIndex),
+      });
+    });
     this.svg.addEventListener(
       'wheel',
       (event) => {
@@ -157,36 +138,6 @@ export class NetworkCanvas extends HTMLElement {
     if (!this.state) throw new Error('error.invalidDocument');
     return createSvg(this.svg, this.state.document, (exporting) => this.render(exporting));
   }
-  private selectInBounds(start: MapPoint, end: MapPoint): MapItemSelection[] {
-    if (!this.state) return [];
-    const bounds = selectionBounds(start, end);
-    const selections: MapItemSelection[] = [];
-    for (const device of this.state.document.devices)
-      if (containsPoint(bounds, device)) selections.push({ kind: 'device', id: device.id });
-    for (const room of this.state.document.rooms)
-      if (
-        containsPoint(bounds, {
-          x: room.x + room.width / 2,
-          y: room.y + room.height / 2,
-        })
-      )
-        selections.push({ kind: 'room', id: room.id });
-    for (const link of this.state.document.links) {
-      const source = this.state.document.devices.find((device) => device.id === link.source);
-      const target = this.state.document.devices.find((device) => device.id === link.target);
-      if (!source || !target) continue;
-      const route = NetworkModel.route(link, source, target);
-      const label = link.labelPosition || route.label;
-      if (
-        containsPoint(bounds, label) ||
-        route.segments.some((segment) =>
-          segmentIntersectsBounds(segment.start, segment.end, bounds),
-        )
-      )
-        selections.push({ kind: 'link', id: link.id });
-    }
-    return selections;
-  }
   pointerDown(event: PointerEvent) {
     if (!this.state || (event.button !== 0 && event.button !== 1)) return;
     const activeField = document.activeElement;
@@ -221,8 +172,29 @@ export class NetworkCanvas extends HTMLElement {
       routeSegment instanceof SVGElement ? Number(routeSegment.dataset.routeIndex) : 0;
     const wasSelected =
       selection?.kind === 'link' &&
-      state.selection?.kind === 'link' &&
-      state.selection.id === selection.id;
+      state.multiSelection.length === 1 &&
+      state.multiSelection[0].kind === 'link' &&
+      state.multiSelection[0].id === selection.id;
+    if (state.editing && routeSegment && selection?.kind === 'link') {
+      const now = Date.now();
+      if (
+        this.lastRoutePointer?.id === selection.id &&
+        this.lastRoutePointer.index === routeIndex &&
+        now - this.lastRoutePointer.time < 500
+      ) {
+        this.lastPointerRouteDblclick = now;
+        this.lastRoutePointer = null;
+        event.preventDefault();
+        send(this, {
+          action: 'add-waypoint',
+          id: selection.id,
+          point,
+          index: routeIndex,
+        });
+        return;
+      }
+      this.lastRoutePointer = { id: selection.id, index: routeIndex, time: now };
+    }
     if (state.editing && state.tool === 'connect' && event.button === 0) {
       if (selection?.kind === 'device') send(this, { action: 'connect', id: selection.id });
       return;
@@ -234,24 +206,33 @@ export class NetworkCanvas extends HTMLElement {
           ? 'room'
           : state.tool === 'select' && event.shiftKey
             ? 'marquee'
-            : selectedAsGroup && state.tool === 'select'
-              ? 'multi-move'
-              : labelLink && state.tool === 'select'
-                ? 'link-label'
-                : waypointIndex >= 0
-                  ? 'waypoint'
-                  : selection?.kind === 'device'
-                    ? 'device'
-                    : selection?.kind === 'room'
-                      ? eventElement(event)?.hasAttribute('data-resize')
-                        ? 'resize'
-                        : 'room-move'
-                      : state.tool === 'select' &&
-                          event.button === 0 &&
-                          (event.shiftKey || !selection)
-                        ? 'marquee'
-                        : 'select';
-    if (!['pan', 'room', 'marquee', 'multi-move'].includes(mode))
+            : state.tool === 'select' && routeSegment
+              ? 'select'
+              : selectedAsGroup && state.tool === 'select'
+                ? 'multi-move'
+                : labelLink && state.tool === 'select'
+                  ? 'link-label'
+                  : waypointIndex >= 0
+                    ? 'waypoint'
+                    : selection?.kind === 'device'
+                      ? 'device'
+                      : selection?.kind === 'room'
+                        ? eventElement(event)?.hasAttribute('data-resize')
+                          ? 'resize'
+                          : 'room-move'
+                        : state.tool === 'select' &&
+                            event.button === 0 &&
+                            (event.shiftKey || !selection)
+                          ? 'marquee'
+                          : 'select';
+    if (
+      event.button === 0 &&
+      selection &&
+      (event.ctrlKey || event.metaKey) &&
+      state.tool === 'select'
+    )
+      send(this, { action: 'toggle-selection', kind: selection.kind, id: selection.id });
+    else if (!['pan', 'room', 'marquee', 'multi-move'].includes(mode))
       send(this, { action: 'select', ...(selection || { kind: null, id: null }) });
     if (!state.editing && selection) send(this, { action: 'select', ...selection });
     const item =
@@ -286,6 +267,7 @@ export class NetworkCanvas extends HTMLElement {
         : [],
       waypointIndex,
       routeIndex,
+      routeSegment: !!routeSegment,
       wasSelected,
     };
     this.svg.setPointerCapture(event.pointerId);
@@ -300,101 +282,7 @@ export class NetworkCanvas extends HTMLElement {
       if (this.state.connecting) this.render();
       return;
     }
-    const dx = point.x - drag.start.x,
-      dy = point.y - drag.start.y;
-    if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
-    if (drag.mode === 'pan') {
-      this.state.camera.x += event.clientX - drag.last.x;
-      this.state.camera.y += event.clientY - drag.last.y;
-    } else if (drag.mode === 'waypoint' && drag.moved) {
-      const link = this.state.document.links.find((entry) => entry.id === drag.selection?.id);
-      if (link?.waypoints?.[drag.waypointIndex])
-        link.waypoints[drag.waypointIndex] = {
-          x: Math.max(-20000, Math.min(20000, Math.round(point.x / 10) * 10)),
-          y: Math.max(-20000, Math.min(20000, Math.round(point.y / 10) * 10)),
-        };
-    } else if (drag.mode === 'link-label' && drag.moved) {
-      const link = this.state.document.links.find((entry) => entry.id === drag.selection?.id);
-      if (link)
-        link.labelPosition = {
-          x: Math.round((drag.origin.x + dx) / LINK_LABEL_GRID_SIZE) * LINK_LABEL_GRID_SIZE,
-          y: Math.round((drag.origin.y + dy) / LINK_LABEL_GRID_SIZE) * LINK_LABEL_GRID_SIZE,
-        };
-    } else if (drag.mode === 'multi-move' && drag.moved) {
-      const offsetX = Math.round(dx / 10) * 10;
-      const offsetY = Math.round(dy / 10) * 10;
-      const selectedDevices = new Set(
-        drag.multiSelection.filter((item) => item.kind === 'device').map((item) => item.id),
-      );
-      const selectedRooms = new Set(
-        drag.multiSelection.filter((item) => item.kind === 'room').map((item) => item.id),
-      );
-      const selectedLinks = new Set(
-        drag.multiSelection.filter((item) => item.kind === 'link').map((item) => item.id),
-      );
-      const movedRooms = drag.before.rooms.filter((room) => selectedRooms.has(room.id));
-      for (const room of this.state.document.rooms) {
-        const original = drag.before.rooms.find((entry) => entry.id === room.id);
-        if (!original || !selectedRooms.has(room.id)) continue;
-        room.x = original.x + offsetX;
-        room.y = original.y + offsetY;
-      }
-      for (const device of this.state.document.devices) {
-        const original = drag.before.devices.find((entry) => entry.id === device.id);
-        if (!original) continue;
-        const followsRoom = movedRooms.some(
-          (room) =>
-            original.x > room.x &&
-            original.x < room.x + room.width &&
-            original.y > room.y &&
-            original.y < room.y + room.height,
-        );
-        if (selectedDevices.has(device.id) || followsRoom) {
-          device.x = original.x + offsetX;
-          device.y = original.y + offsetY;
-        }
-      }
-      for (const link of this.state.document.links) {
-        if (!selectedLinks.has(link.id)) continue;
-        const original = drag.before.links.find((entry) => entry.id === link.id);
-        if (!original) continue;
-        link.waypoints = original.waypoints?.map((waypoint) => ({
-          x: waypoint.x + offsetX,
-          y: waypoint.y + offsetY,
-        }));
-        const source = drag.before.devices.find((device) => device.id === original.source);
-        const target = drag.before.devices.find((device) => device.id === original.target);
-        if (source && target) {
-          const label =
-            original.labelPosition || NetworkModel.route(original, source, target).label;
-          link.labelPosition = { x: label.x + offsetX, y: label.y + offsetY };
-        }
-      }
-    } else if (drag.mode === 'device' || drag.mode === 'room-move' || drag.mode === 'resize') {
-      const item =
-        drag.mode === 'device'
-          ? this.state.document.devices.find((entry) => entry.id === drag.selection?.id)
-          : this.state.document.rooms.find((entry) => entry.id === drag.selection?.id);
-      if (item && drag.moved) {
-        if (drag.mode === 'resize' && 'width' in item) {
-          item.width = Math.max(140, Math.round((drag.width + dx) / 10) * 10);
-          item.height = Math.max(120, Math.round((drag.height + dy) / 10) * 10);
-        } else {
-          item.x = Math.round((drag.origin.x + dx) / 10) * 10;
-          item.y = Math.round((drag.origin.y + dy) / 10) * 10;
-          if (drag.mode === 'room-move')
-            for (const id of drag.members) {
-              const member = this.state.document.devices.find((device) => device.id === id),
-                original = drag.before.devices.find((device) => device.id === id);
-              if (member && original) {
-                member.x = original.x + item.x - drag.origin.x;
-                member.y = original.y + item.y - drag.origin.y;
-              }
-            }
-        }
-      }
-    }
-    drag.last = { x: event.clientX, y: event.clientY };
+    applyCanvasDrag(this.state, drag, point, { x: event.clientX, y: event.clientY });
     this.render();
   }
   pointerUp(event: PointerEvent) {
@@ -407,7 +295,10 @@ export class NetworkCanvas extends HTMLElement {
       this.svg.releasePointerCapture(event.pointerId);
     if (drag.mode === 'marquee') {
       if (drag.moved)
-        send(this, { action: 'select-many', selections: this.selectInBounds(drag.start, end) });
+        send(this, {
+          action: 'select-many',
+          selections: selectInBounds(this.state.document, drag.start, end),
+        });
       else send(this, { action: 'select', kind: null, id: null });
     } else if (drag.mode === 'room') {
       if (Math.abs(end.x - drag.start.x) >= 30 && Math.abs(end.y - drag.start.y) >= 30)
@@ -424,7 +315,13 @@ export class NetworkCanvas extends HTMLElement {
       ['device', 'room-move', 'resize', 'waypoint', 'link-label', 'multi-move'].includes(drag.mode)
     )
       send(this, { action: 'drag-commit', before: drag.before });
-    else if (!drag.moved && drag.mode === 'select' && drag.wasSelected && drag.selection)
+    else if (
+      !drag.moved &&
+      drag.mode === 'select' &&
+      drag.wasSelected &&
+      drag.selection &&
+      !drag.routeSegment
+    )
       send(this, {
         action: 'add-waypoint',
         id: drag.selection.id,

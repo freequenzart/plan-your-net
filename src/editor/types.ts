@@ -17,5 +17,6 @@ export interface CanvasDrag {
   members: string[];
   waypointIndex: number;
   routeIndex: number;
+  routeSegment: boolean;
   wasSelected: boolean;
 }

@@ -64,6 +64,64 @@ test('global listeners are removed while the app is disconnected and restored on
   expect(result.tool).toBe('room');
 });
 
+test('shell components retain canvas and editor behavior across language changes', async ({
+  page,
+}) => {
+  const before = await page.evaluate(() => {
+    const application = document.querySelector('plan-your-net-app') as HTMLElement & {
+      state: { document: MapDocument };
+      canvas: HTMLElement;
+      handle: (detail: { action: string }) => void;
+      action: (name: string) => unknown;
+    };
+    const handle = application.handle.bind(application);
+    application.dataset.addCalls = '0';
+    application.handle = (detail) => {
+      if (detail.action === 'add-device')
+        application.dataset.addCalls = String(Number(application.dataset.addCalls) + 1);
+      handle(detail);
+    };
+    application.canvas.dataset.instance = 'original';
+    void application.action('room');
+    return JSON.stringify(application.state.document);
+  });
+
+  for (const language of ['de', 'en', 'de', 'en']) {
+    await page.locator('select[name="language"]').selectOption(language);
+    await expect(page.locator('html')).toHaveAttribute('lang', language);
+    await expect(page.locator('app-header')).toHaveCount(1);
+    await expect(page.locator('canvas-workspace network-canvas')).toHaveAttribute(
+      'data-instance',
+      'original',
+    );
+    await expect(page.locator('.editing-tools [data-action="room"]')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(page.locator('[data-action="save-json"]')).toHaveAttribute(
+      'aria-label',
+      language === 'de' ? 'Speichern' : 'Save',
+    );
+    expect(
+      await page.evaluate(() => {
+        const application = document.querySelector('plan-your-net-app') as HTMLElement & {
+          state: { document: MapDocument };
+        };
+        return JSON.stringify(application.state.document);
+      }),
+    ).toBe(before);
+  }
+
+  await page.keyboard.press('v');
+  if (page.viewportSize()!.width <= 720)
+    await page.locator('[data-action="toggle-palette"]').click();
+  await page.locator('.device-tile[data-type="tv"]').click();
+  await expect(page.locator('plan-your-net-app')).toHaveAttribute('data-add-calls', '1');
+  await expect(page.locator('.map-device')).toHaveCount(JSON.parse(before).devices.length + 1);
+  await page.locator('[data-action="undo"]').click();
+  await expect(page.locator('.map-device')).toHaveCount(JSON.parse(before).devices.length);
+});
+
 test('guided introduction highlights controls without changing the document', async ({ page }) => {
   const before = await page.locator('.map-device').count();
   await page.locator('[data-action="tour"]').click();
@@ -95,6 +153,33 @@ test('TV endpoint is available and can be placed', async ({ page }) => {
       }),
     )
     .toBe('tv');
+});
+
+test('Ctrl and Cmd add individual devices to a multiselect', async ({ page }) => {
+  const devices = page.locator('.map-device');
+  await devices.nth(0).click();
+  await devices.nth(1).click({ modifiers: process.platform === 'darwin' ? ['Meta'] : ['Control'] });
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const application = document.querySelector('plan-your-net-app') as HTMLElement & {
+          state: { multiSelection: unknown[] };
+        };
+        return application.state.multiSelection.length;
+      }),
+    )
+    .toBe(2);
+  await devices.nth(1).click({ modifiers: process.platform === 'darwin' ? ['Meta'] : ['Control'] });
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const application = document.querySelector('plan-your-net-app') as HTMLElement & {
+          state: { multiSelection: unknown[] };
+        };
+        return application.state.multiSelection.length;
+      }),
+    )
+    .toBe(1);
 });
 
 test('marquee selects all enclosed objects and supports delete and undo', async ({ page }) => {
@@ -143,6 +228,23 @@ test('marquee selects all enclosed objects and supports delete and undo', async 
   await expect(page.locator('.map-device.is-selected')).toHaveCount(8);
   await expect(page.locator('.map-room.is-selected')).toHaveCount(3);
   await expect(page.locator('.map-link.is-selected')).toHaveCount(7);
+
+  const viewport = page.viewportSize();
+  if (viewport && viewport.width <= 950) await page.locator('.mobile-inspector').click();
+  await page.locator('property-panel [data-color="#d75769"]').click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const application = document.querySelector('plan-your-net-app') as HTMLElement & {
+          state: { document: MapDocument };
+        };
+        const mapDocument = application.state.document;
+        return [...mapDocument.devices, ...mapDocument.rooms, ...mapDocument.links].every(
+          (item) => item.color === '#d75769',
+        );
+      }),
+    )
+    .toBe(true);
 
   await page
     .locator('network-canvas svg[aria-label="Network plan"]')
@@ -308,6 +410,13 @@ test('Status mode shows all devices and cables with acquired/installed colors', 
   const statusMode = page.locator('[data-action="view"]');
   await expect(statusMode).toHaveText('Status');
   await statusMode.click();
+  await expect(page).toHaveURL(/#status$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/#edit$/);
+  await expect(page.locator('[data-action="edit"]')).toHaveAttribute('aria-current', 'page');
+  await page.goForward();
+  await expect(page).toHaveURL(/#status$/);
+  await expect(statusMode).toHaveAttribute('aria-current', 'page');
   await page.setViewportSize({ width: 320, height: 820 });
   await expect(page.locator('.map-device')).toHaveCount(8);
   await expect(page.locator('.map-link')).toHaveCount(7);
@@ -320,12 +429,21 @@ test('Status mode shows all devices and cables with acquired/installed colors', 
 
   await page.evaluate(() => {
     const application = document.querySelector('plan-your-net-app') as HTMLElement & {
-      state: { document: MapDocument };
+      state: {
+        document: MapDocument;
+        multiSelection: { kind: 'device'; id: string }[];
+      };
       save: () => void;
       refresh: () => void;
     };
     application.state.document.devices[0].planning = { purchased: true, installed: true };
     application.state.document.links[0].planning = { purchased: true, installed: true };
+    application.state.multiSelection = [
+      {
+        kind: 'device',
+        id: application.state.document.devices[0].id,
+      },
+    ];
     application.save();
     application.refresh();
   });
@@ -333,13 +451,82 @@ test('Status mode shows all devices and cables with acquired/installed colors', 
   await expect(page.locator('.map-device[data-status="planned"]')).toHaveCount(7);
   await expect(page.locator('.map-link[data-status="actual"]')).toHaveCount(1);
   await expect(page.locator('.map-link[data-status="planned"]')).toHaveCount(6);
-  await expect(page.locator('.map-device[data-status="actual"] rect').first()).toHaveAttribute(
-    'fill',
-    '#39836b',
-  );
   await expect(
-    page.locator('.map-link[data-status="planned"] path.visible-link').first(),
-  ).toHaveAttribute('stroke', '#cf8737');
+    page.locator('.map-device[data-status="actual"] .status-glow-ring').first(),
+  ).toHaveAttribute('stroke', '#24c6b0');
+  await expect(
+    page.locator('.map-device[data-status="planned"] .status-glow-ring').first(),
+  ).toHaveAttribute('stroke', '#ff9f1c');
+  const frameDevice = page.locator('.map-device').first();
+  const frameDeviceId = await frameDevice.getAttribute('data-id');
+  const frameDeviceColor = await page.evaluate((id) => {
+    const application = document.querySelector('plan-your-net-app') as HTMLElement & {
+      state: { document: MapDocument };
+    };
+    return application.state.document.devices.find((device) => device.id === id)?.color;
+  }, frameDeviceId);
+  await expect(frameDevice.locator('.device-frame')).toHaveAttribute('stroke', frameDeviceColor!);
+  await frameDevice.hover();
+  await expect(frameDevice.locator('.device-frame')).toHaveAttribute('stroke', frameDeviceColor!);
+  await expect(frameDevice.locator('.device-frame')).toHaveCSS('stroke-width', '2.5px');
+  const selectedFrame = page.locator('.map-device.is-selected .selection-device-frame').first();
+  await expect(selectedFrame).toBeVisible();
+  const expectedDeviceColor = await page.evaluate(() => {
+    const application = document.querySelector('plan-your-net-app') as HTMLElement & {
+      state: { document: MapDocument; multiSelection: { kind: 'device'; id: string }[] };
+    };
+    const selected = application.state.multiSelection[0];
+    return application.state.document.devices.find((device) => device.id === selected?.id)?.color;
+  });
+  await expect(selectedFrame).toHaveAttribute('stroke', expectedDeviceColor!);
+  await expect(selectedFrame).not.toHaveAttribute('stroke-dasharray', /.+/);
+  for (const status of ['actual', 'planned'] as const) {
+    const linkElement = page.locator(`.map-link[data-status="${status}"]`).first();
+    const expectedStatusColor = status === 'actual' ? '#24c6b0' : '#ff9f1c';
+    await expect(linkElement.locator('path.visible-link')).toHaveAttribute(
+      'stroke',
+      expectedStatusColor,
+    );
+    await expect(linkElement.locator('.status-link-endpoint')).toHaveCount(2);
+    await expect(linkElement.locator('.status-link-endpoint').first()).toHaveAttribute(
+      'fill',
+      status === 'actual' ? '#24c6b0' : '#ff9f1c',
+    );
+    if (status === 'planned')
+      await expect(linkElement.locator('path.visible-link')).toHaveAttribute(
+        'stroke-dasharray',
+        '2 7',
+      );
+  }
+});
+
+test('double-clicking a connection route adds a bend point', async ({ page }) => {
+  await page.evaluate(() => {
+    const application = document.querySelector('plan-your-net-app') as HTMLElement & {
+      save: () => void;
+    };
+    application.save();
+  });
+  await page.evaluate(() => {
+    const route = document.querySelector('[data-route-index]');
+    const bounds = route?.getBoundingClientRect();
+    route?.dispatchEvent(
+      new MouseEvent('dblclick', {
+        bubbles: true,
+        clientX: (bounds?.left || 0) + (bounds?.width || 0) / 2,
+        clientY: (bounds?.top || 0) + (bounds?.height || 0) / 2,
+        detail: 2,
+      }),
+    );
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const document = JSON.parse(localStorage.getItem('netmap.document.v1')!) as MapDocument;
+        return document.links.reduce((total, link) => total + (link.waypoints?.length || 0), 0);
+      }),
+    )
+    .toBe(1);
 });
 
 test('connection labels drag independently, persist, undo, and render above every line', async ({

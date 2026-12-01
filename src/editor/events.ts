@@ -11,6 +11,7 @@ export type EditorEvent =
   | { action: 'camera' }
   | { action: 'hint'; message: string }
   | ({ action: 'select' } & (NonNullable<MapSelection> | { kind: null; id: null }))
+  | ({ action: 'toggle-selection' } & NonNullable<MapItemSelection>)
   | { action: 'select-many'; selections: MapItemSelection[] }
   | { action: 'tool'; tool: MapTool }
   | { action: 'drag-commit'; before: MapDocument }
