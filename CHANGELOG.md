@@ -2,6 +2,11 @@
 
 All notable changes are documented here. Versions follow Semantic Versioning.
 
+## 1.3.1 (01.12.2026)
+
+### Security
+
+- Updated dependencies within their supported version ranges, including cross-spawn to 7.1.2 to fix Windows batch-file command injection (GHSA-ghv9-86vm-4v8m).
 
 ## 1.3.0 (01.12.2026)
 
