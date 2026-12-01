@@ -1,33 +1,27 @@
 import * as NetworkModel from '../domain/model';
-import type { EditorState, MapDocument, MapPoint, MapTool } from '../domain/types';
+import type { AppMode, EditorState, MapDocument, MapPoint, MapTool } from '../domain/types';
 import type { EditorEvent } from '../editor/events';
 import { eventElement } from '../editor/events';
-import { AppSettings, deviceName, errorMessage, mediumName, t } from '../i18n';
-import type { MessageKey } from '../i18n/locales/en';
-import {
-  csvCell,
-  downloadFile,
-  parseDocument,
-  type FilePickerApi,
-  type WritableFileHandle,
-} from '../services/files';
+import { AppSettings, t } from '../i18n';
+import { parseDocument, type WritableFileHandle } from '../services/files';
 import { loadDocument, saveDocument } from '../services/storage';
-import { html } from '../ui/html';
 import { icon, iconButton } from '../ui/templates';
 import { NetworkCanvas } from './network-canvas';
 import { PropertyPanel } from './property-panel';
 import { AssemblyView } from './assembly-view';
-import { updatePlanning, type PlanningKind, type PlanningValue } from '../domain/planning-updates';
-import { planningEntries, entryCostCents, entryPriced } from '../domain/planning';
-import { money } from '../ui/planning-fields';
-import { addDeviceReference, detachComponent } from '../domain/components';
+import type { PlanningKind, PlanningValue } from '../domain/planning-updates';
 import { DevicePalette } from './device-palette';
 import { AppTour, onboardingKey, type TourStepId } from './app-tour';
-import { planningRows } from '../domain/planning';
+import { appShortcut } from '../editor/app-shortcuts';
+import { appModeFromLocation, pushAppRoute } from '../editor/app-routing';
+import type { AppHeader } from './app-header';
+import type { CanvasWorkspace } from './canvas-workspace';
+import { DocumentEditor } from '../editor/document-editor';
+import { DocumentFiles } from '../editor/document-files';
+import { DocumentCommands } from '../editor/document-commands';
 export class PlanYourNetApp extends HTMLElement {
   state: EditorState = {
     document: NetworkModel.demo(),
-    selection: null,
     multiSelection: [],
     tool: 'select',
     editing: true,
@@ -45,37 +39,41 @@ export class PlanYourNetApp extends HTMLElement {
   toastTimer = 0;
   private refreshFrame = 0;
   private lifecycleController: AbortController | null = null;
-  private jsonFileHandle: WritableFileHandle | null = null;
+  private readonly files = new DocumentFiles({
+    state: () => this.state,
+    createSvg: () => this.canvas.createSvg(),
+    toast: (message) => this.toast(message),
+    confirmReplace: () => this.confirmReplace(),
+    replace: (document, handle) => this.replace(document, handle),
+    chooseInput: () => this.querySelector<HTMLInputElement>('.file-input')?.click(),
+  });
+  private readonly editor = new DocumentEditor({
+    state: () => this.state,
+    change: (mutate, deferRefresh) => this.change(mutate, deferRefresh),
+    refresh: () => this.refresh(),
+    toast: (message) => this.toast(message),
+    center: () => this.canvas.center(),
+    closePalette: () => this.classList.remove('palette-open'),
+    commitDrag: (before) => {
+      this.past.push(before);
+      if (this.past.length > 60) this.past.shift();
+      this.future = [];
+      this.save();
+      this.refresh();
+    },
+  });
+  private readonly commands = new DocumentCommands(this.editor, {
+    state: () => this.state,
+    change: (mutate) => this.change(mutate),
+    toast: (message) => this.toast(message),
+  });
   storageAvailable = true;
   renderShell() {
-    this.innerHTML = `<header class="app-header">
-      <a class="brand" href="./index.html" aria-label="${t('home')}"><span class="brand-symbol">${icon('network', 23)}</span><span class="brand-wordmark"><span>plan your</span><strong>net<span class="brand-dot">.</span></strong></span></a>
-      <span class="header-divider"></span><div class="document-title"><input id="document-name" aria-label="${t('documentName')}" maxlength="120" value="${html(this.state.document.name)}"><span class="save-status" role="status"></span></div>
-      <div class="header-actions"><div class="mode-switch" aria-label="${t('viewMode')}"><button data-action="edit" title="${t('edit')}">${icon('pencil', 15)}<span>${t('edit')}</span></button><button data-action="view" title="${t('view')}">${icon('eye', 16)}<span>${t('view')}</span></button><button data-action="build" title="${t('buildMode')}">${icon('clipboard-check', 15)}<span>${t('buildMode')}</span></button></div>
-      <details class="file-menu"><summary class="button secondary" title="${t('fileActions')}">${icon('folder-open', 17)}<span>${t('file')}</span>${icon('chevron-down', 13)}</summary><div class="dropdown">
-      ${(
-        [
-          ['import', 'upload', 'import'],
-          ['export', 'file-json', 'exportJson'],
-          ['export-svg', 'image-down', 'exportSvg'],
-          ['new', 'file-plus-2', 'newPlan'],
-          ['demo', 'panels-top-left', 'loadDemo'],
-        ] as [string, string, MessageKey][]
-      )
-        .map(
-          ([action, symbol, label]) =>
-            `<button data-action="${action}">${icon(symbol, 16)}${t(label)}</button>`,
-        )
-        .join('')}</div></details>
-      <button class="button secondary mark-actual-state" data-action="mark-actual" title="${t('markActualState')}" aria-label="${t('markActualState')}">${icon('clipboard-check', 16)}<span>${t('markActualState')}</span></button>
-      <button class="button secondary save-json-button" data-action="save-json" title="${t('saveJson')}" aria-label="${t('saveJson')}">${icon('save', 16)}<span>${t('saveJson')}</span></button>
-      <button class="button primary export-button" data-action="export" title="${t('exportJson')}">${icon('download', 16)}<span>${t('export')}</span></button></div></header>
+    this.innerHTML = `<app-header></app-header>
       <div class="workspace-bar"><div class="breadcrumbs">${t('workspace')} ${icon('chevron-right', 13)}<span>${t('networkPlan')}</span><span class="local-badge"><i></i>${t('localOnly')}</span></div><div class="workspace-actions"><button class="text-button mobile-library" data-action="toggle-palette">${icon('blocks', 16)}${t('library')}</button><button class="text-button mobile-inspector" data-action="toggle-inspector">${icon('sliders-horizontal', 16)}${t('details')}</button><span class="document-count"></span>
       <label class="language-control" title="${t('language')}">${icon('languages', 15)}<select name="language" aria-label="${t('language')}"><option value="de" ${AppSettings.current.language === 'de' ? 'selected' : ''}>DE</option><option value="en" ${AppSettings.current.language === 'en' ? 'selected' : ''}>EN</option></select></label>${iconButton('toggle-theme', 'moon', t('theme'))}${iconButton('tour', 'circle-help', t('tour'))}</div></div>
-      <main class="editor-layout"><device-palette></device-palette><section class="canvas-area" aria-label="${t('editor')}"><div class="canvas-title"><span class="canvas-title-icon">${icon('workflow', 17)}</span><span>${t('topology')}</span><span class="canvas-subtitle">${icon('circle', 6)}${t('livePlan')}</span></div>
-      <div class="floating-toolbar" role="toolbar" aria-label="${t('tools')}"><div class="editing-tools">${iconButton('select', 'mouse-pointer-2', t('selectTool'))}${iconButton('pan', 'hand', t('panTool'))}<span class="tool-divider"></span>${iconButton('room', 'door-open', t('roomTool'))}${iconButton('connect', 'cable', t('connectTool'))}</div><span class="tool-divider edit-divider"></span>${iconButton('undo', 'undo-2', t('undo'))}${iconButton('redo', 'redo-2', t('redo'))}</div><div class="canvas-mount"></div>
-      <div class="canvas-bottom"><div class="canvas-legend">${NetworkModel.media.map((medium) => `<span><i class="${medium === 'wireless' ? 'legend-dash' : medium === 'fiber' ? 'legend-dot fiber-dot' : 'legend-dot'}"></i>${mediumName(medium)}</span>`).join('')}</div><div class="status-color-legend" hidden><span><i class="actual-status-dot"></i>${t('actualState')}</span><span><i class="planned-status-dot"></i>${t('plannedState')}</span></div><div class="zoom-controls">${iconButton('zoom-out', 'minus', t('zoomOut'))}<button class="zoom-value" data-action="reset-zoom" title="${t('resetZoom')}">100 %</button>${iconButton('zoom-in', 'plus', t('zoomIn'))}<span class="tool-divider"></span>${iconButton('fit', 'maximize', t('fit'))}${iconButton('grid', 'grid-2x2', t('toggleGrid'))}</div></div><div class="tool-hint" role="status" hidden></div></section><div class="inspector-mount"></div></main>
-      <footer class="status-bar"><span>${icon('shield-check', 13)}<span>${t('privacy')}</span></span><span class="status-selection"></span><span class="version-label">PLAN YOUR NET <span>1.1</span></span></footer>
+      <main class="editor-layout"><device-palette></device-palette><canvas-workspace></canvas-workspace><div class="inspector-mount"></div></main>
+      <footer class="status-bar"><span>${icon('shield-check', 13)}<span>${t('privacy')}</span></span><span class="status-selection"></span><span class="version-label">PLAN YOUR NET <span>1.3.0</span></span></footer>
       <input class="file-input" type="file" accept=".json,.svg,application/json,image/svg+xml" aria-label="${t('import')}"><div class="toast" role="status" hidden></div>
       <dialog class="confirm-dialog replace-plan-dialog"><form method="dialog"><span class="dialog-symbol">${icon('file-warning', 25)}</span><h2>${t('confirmTitle')}</h2><p>${t('confirmBody')}</p><div><button class="button secondary" value="cancel">${t('cancel')}</button><button class="button primary" value="confirm">${t('replace')}</button></div></form></dialog>`;
     this.querySelector('.canvas-mount')?.append(this.canvas);
@@ -87,6 +85,9 @@ export class PlanYourNetApp extends HTMLElement {
     this.lifecycleController?.abort();
     const lifecycle = new AbortController();
     this.lifecycleController = lifecycle;
+    const routeListener = () => this.setAppModeFromLocation();
+    window.addEventListener('popstate', routeListener, { signal: lifecycle.signal });
+    window.addEventListener('hashchange', routeListener, { signal: lifecycle.signal });
     let storageError = false;
     try {
       const saved = loadDocument();
@@ -146,6 +147,7 @@ export class PlanYourNetApp extends HTMLElement {
       },
       { signal: lifecycle.signal },
     );
+    this.setAppModeFromLocation(true);
     this.refresh();
     requestAnimationFrame(() => this.canvas.fit());
     setTimeout(() => {
@@ -154,6 +156,33 @@ export class PlanYourNetApp extends HTMLElement {
       } catch {}
     }, 0);
     if (storageError) this.toast(t('storageLoadError'));
+  }
+  private setAppModeFromLocation(replaceUnknown = false) {
+    const mode = appModeFromLocation();
+    if (!mode) {
+      if (replaceUnknown) window.history.replaceState(null, '', '#edit');
+      this.applyAppMode('edit');
+      return;
+    }
+    this.applyAppMode(mode);
+  }
+  private applyAppMode(mode: AppMode) {
+    const changed = this.state.mode !== mode || this.state.editing !== (mode === 'edit');
+    this.canvas.cancel();
+    this.state.editing = mode === 'edit';
+    this.state.mode = mode;
+    if (changed) {
+      this.state.tool = 'select';
+      this.state.connecting = null;
+      this.state.multiSelection = [];
+      this.classList.remove('palette-open', 'inspector-open');
+      this.refresh();
+      requestAnimationFrame(() => this.canvas.render());
+    }
+  }
+  private setAppMode(mode: AppMode) {
+    pushAppRoute(mode);
+    this.applyAppMode(mode);
   }
   disconnectedCallback() {
     this.lifecycleController?.abort();
@@ -173,49 +202,12 @@ export class PlanYourNetApp extends HTMLElement {
     this.inspector.update(this.state);
     this.querySelector<DevicePalette>('device-palette')?.update(this.state.document);
     if (this.state.mode === 'build') this.assembly.update(this.state.document);
-    const input = this.querySelector('#document-name') as HTMLInputElement | null;
-    if (input) {
-      input.value = this.state.document.name;
-      input.readOnly = this.state.mode === 'view';
-    }
-    this.querySelectorAll(
-      '[data-action="edit"], [data-action="view"], [data-action="build"]',
-    ).forEach((button) => {
-      const active = button.getAttribute('data-action') === this.dataset.mode;
-      button.classList.toggle('active', active);
-      button.setAttribute('aria-pressed', String(active));
-    });
-    const statusLegend = this.querySelector<HTMLElement>('.status-color-legend');
-    if (statusLegend) statusLegend.hidden = this.state.mode !== 'view';
-    const connectionLegend = this.querySelector<HTMLElement>('.canvas-legend');
-    if (connectionLegend) connectionLegend.hidden = this.state.mode === 'view';
-    const markActual = this.querySelector<HTMLButtonElement>('[data-action="mark-actual"]');
-    if (markActual) {
-      markActual.hidden = this.state.mode !== 'edit';
-      markActual.disabled =
-        !this.state.document.devices.length ||
-        (this.state.document.devices.every(
-          (device) => device.planning?.purchased && device.planning?.installed,
-        ) &&
-          this.state.document.links.every((link) =>
-            link.medium === 'wireless'
-              ? link.planning?.installed
-              : link.planning?.purchased && link.planning?.installed,
-          ));
-    }
-    this.querySelectorAll('.editing-tools [data-action]').forEach((button) => {
-      const active = button.getAttribute('data-action') === this.state.tool;
-      button.classList.toggle('active', active);
-      button.setAttribute('aria-pressed', String(active));
-    });
-    for (const action of ['undo', 'redo']) {
-      this.querySelectorAll<HTMLButtonElement>(`[data-action="${action}"]`).forEach((button) => {
-        button.disabled =
-          this.state.mode === 'view' || !(action === 'undo' ? this.past : this.future).length;
-      });
-    }
-    const zoom = this.querySelector('.zoom-value');
-    if (zoom) zoom.textContent = `${Math.round(this.state.camera.zoom * 100)} %`;
+    this.querySelector<AppHeader>('app-header')?.update(this.state, this.storageAvailable);
+    this.querySelector<CanvasWorkspace>('canvas-workspace')?.update(
+      this.state,
+      this.past.length > 0,
+      this.future.length > 0,
+    );
     const count = this.querySelector('.document-count');
     if (count)
       count.textContent = t('deviceCount', {
@@ -223,37 +215,21 @@ export class PlanYourNetApp extends HTMLElement {
         links: this.state.document.links.length,
       });
     const selected = this.querySelector('.status-selection');
-    if (selected)
-      selected.textContent = this.state.multiSelection.length
-        ? t('selectedObjects', { count: this.state.multiSelection.length })
-        : this.state.selection
-          ? t(
-              this.state.selection.kind === 'device'
-                ? 'deviceSelected'
-                : this.state.selection.kind === 'room'
-                  ? 'roomSelected'
-                  : 'linkSelected',
-            )
-          : t('noSelection');
-    const hint = this.querySelector('.tool-hint') as HTMLElement | null;
-    if (hint) {
-      hint.hidden =
-        !this.state.editing ||
-        (!['room', 'connect'].includes(this.state.tool) && this.state.selection?.kind !== 'link');
-      hint.textContent = t(
-        this.state.tool === 'room'
-          ? 'roomHint'
-          : this.state.tool === 'connect'
-            ? this.state.connecting
-              ? 'targetHint'
-              : 'connectHint'
-            : 'routeHint',
-      );
+    if (selected) {
+      const primary = this.state.multiSelection[0];
+      selected.textContent =
+        this.state.multiSelection.length > 1
+          ? t('selectedObjects', { count: this.state.multiSelection.length })
+          : primary
+            ? t(
+                primary.kind === 'device'
+                  ? 'deviceSelected'
+                  : primary.kind === 'room'
+                    ? 'roomSelected'
+                    : 'linkSelected',
+              )
+            : t('noSelection');
     }
-    this.querySelector('[data-action="grid"]')?.setAttribute(
-      'aria-pressed',
-      String(this.state.grid),
-    );
     const themeButton = this.querySelector('[data-action="toggle-theme"]');
     if (themeButton) {
       const dark = AppSettings.current.theme === 'dark';
@@ -262,11 +238,6 @@ export class PlanYourNetApp extends HTMLElement {
       themeButton.setAttribute('title', label);
       themeButton.setAttribute('aria-label', label);
       themeButton.setAttribute('aria-pressed', String(dark));
-    }
-    const status = this.querySelector('.save-status');
-    if (status) {
-      status.innerHTML = `${icon(this.storageAvailable ? 'circle-check' : 'triangle-alert', 12)}<span>${t(this.storageAvailable ? 'saved' : 'unsaved')}</span>`;
-      status.classList.toggle('save-error', !this.storageAvailable);
     }
   }
   change(mutate: () => void, deferRefresh = false) {
@@ -305,248 +276,27 @@ export class PlanYourNetApp extends HTMLElement {
   handle(detail: EditorEvent) {
     if (detail.action === 'inspect-device') {
       void this.action('edit');
-      this.state.selection = { kind: 'device', id: detail.id };
-      this.state.multiSelection = [];
+      this.state.multiSelection = [{ kind: 'device', id: detail.id }];
       if (innerWidth <= 950) this.classList.add('inspector-open');
       this.refresh();
       return;
     }
-    if (detail.action === 'plan-change') {
-      if (this.state.mode !== 'view')
-        this.changePlanning(detail.kind, detail.id, detail.name, detail.value, detail.deviceIds);
-      return;
-    }
-    if (
-      detail.action === 'add-custom-device-type' ||
-      detail.action === 'import-custom-device-type'
-    ) {
-      if (this.state.mode !== 'edit') return;
-      const name = detail.name.trim();
-      if (
-        !name ||
-        name.length > 80 ||
-        !NetworkModel.customDeviceIcons.includes(
-          detail.icon as (typeof NetworkModel.customDeviceIcons)[number],
-        )
-      ) {
-        this.toast(t('error.invalidCustomDeviceType'));
-        return;
-      }
-      this.change(() => {
-        (this.state.document.customDeviceTypes ||= []).push({
-          id: `custom-${NetworkModel.id()}`,
-          name,
-          icon: detail.icon,
-        });
-      });
-      return;
-    }
-    if (detail.action === 'remove-custom-device-type') {
-      if (this.state.mode !== 'edit') return;
-      if (this.state.document.devices.some((device) => device.type === detail.id)) {
-        this.toast(t('customDeviceTypeInUse'));
-        return;
-      }
-      this.change(() => {
-        const remaining = this.state.document.customDeviceTypes?.filter(
-          (type) => type.id !== detail.id,
-        );
-        this.state.document.customDeviceTypes = remaining?.length ? remaining : undefined;
-      });
-      return;
-    }
-    if (detail.action === 'remove-material') {
-      if (this.state.mode !== 'view')
-        this.change(() => {
-          this.state.document.materials = this.state.document.materials?.filter(
-            (item) => item.id !== detail.id,
-          );
-        });
-      return;
-    }
     if (detail.action === 'camera') {
-      const value = this.querySelector('.zoom-value');
-      if (value) value.textContent = `${Math.round(this.state.camera.zoom * 100)} %`;
+      this.querySelector<CanvasWorkspace>('canvas-workspace')?.updateZoom(this.state.camera.zoom);
       return;
     }
     if (detail.action === 'hint') {
       this.toast(detail.message);
       return;
     }
-    if (detail.action === 'select') {
-      this.state.selection = detail.kind && detail.id ? { kind: detail.kind, id: detail.id } : null;
-      this.state.multiSelection = [];
-      this.refresh();
-      return;
-    }
-    if (detail.action === 'select-many') {
-      this.state.selection = null;
-      this.state.multiSelection = detail.selections;
-      this.refresh();
-      return;
-    }
-    if (!this.state.editing) return;
-    if (detail.action === 'add-reference') {
-      const source = this.state.document.devices.find((device) => device.id === detail.id);
-      if (!source) return;
-      const point = detail.point || this.canvas.center();
-      this.change(() => {
-        const copy = addDeviceReference(this.state.document, source, {
-          x: Math.round(point.x / 10) * 10,
-          y: Math.round(point.y / 10) * 10,
-        });
-        this.state.selection = { kind: 'device', id: copy.id };
-        this.state.multiSelection = [];
-        this.state.tool = 'select';
-        this.state.connecting = null;
-      });
-      this.classList.remove('palette-open');
-      return;
-    }
     if (detail.action === 'tool') {
       void this.action(detail.tool);
       return;
     }
-    if (detail.action === 'drag-commit') {
-      this.past.push(detail.before);
-      if (this.past.length > 60) this.past.shift();
-      this.future = [];
-      this.save();
-      this.refresh();
-      return;
-    }
-    if (detail.action === 'add-device') {
-      const type = NetworkModel.types.find((entry) => entry.id === detail.type);
-      const customType = this.state.document.customDeviceTypes?.find(
-        (entry) => entry.id === detail.type,
-      );
-      if (!type && !customType) return;
-      const point = detail.point || this.canvas.center();
-      this.change(() => {
-        const id = NetworkModel.id();
-        const amount = this.state.document.devices.filter(
-          (entry) => entry.type === detail.type,
-        ).length;
-        this.state.document.devices.push({
-          id,
-          type: detail.type,
-          name:
-            deviceName(detail.type, this.state.document.customDeviceTypes) +
-            (amount ? ` ${amount + 1}` : ''),
-          ip: '',
-          color: NetworkModel.colors[0],
-          x: Math.round(point.x / 10) * 10,
-          y: Math.round(point.y / 10) * 10,
-        });
-        this.state.selection = { kind: 'device', id };
-        this.state.multiSelection = [];
-        this.state.tool = 'select';
-        this.state.connecting = null;
-      });
-      this.classList.remove('palette-open');
-      return;
-    }
-    if (detail.action === 'add-room') {
-      this.change(() => {
-        const id = NetworkModel.id();
-        this.state.document.rooms.push({
-          id,
-          name: `${t('room')} ${this.state.document.rooms.length + 1}`,
-          color: NetworkModel.colors[0],
-          x: detail.x,
-          y: detail.y,
-          width: detail.width,
-          height: detail.height,
-        });
-        this.state.selection = { kind: 'room', id };
-        this.state.multiSelection = [];
-        this.state.tool = 'select';
-      });
-      return;
-    }
-    if (detail.action === 'connect') {
-      if (!this.state.connecting) {
-        this.state.connecting = detail.id;
-        this.refresh();
-        return;
-      }
-      if (this.state.connecting === detail.id) {
-        this.toast(t('selectOtherDevice'));
-        return;
-      }
-      const source = this.state.connecting;
-      if (
-        this.state.document.links.some(
-          (link) =>
-            (link.source === source && link.target === detail.id) ||
-            (link.target === source && link.source === detail.id),
-        )
-      ) {
-        this.toast(t('alreadyConnected'));
-        return;
-      }
-      this.change(() => {
-        const id = NetworkModel.id();
-        this.state.document.links.push({
-          id,
-          source,
-          target: detail.id,
-          name: '',
-          medium: 'ethernet',
-          speed: '1 Gbit/s',
-          color: NetworkModel.colors[0],
-        });
-        this.state.selection = { kind: 'link', id };
-        this.state.multiSelection = [];
-        this.state.connecting = null;
-      });
-      return;
-    }
-    if (detail.action === 'add-waypoint') {
-      this.addWaypoint(detail.id, detail.point, detail.index);
-      return;
-    }
-    if (detail.action === 'remove-waypoint') {
-      const link = this.selected();
-      if (link && 'source' in link && link.waypoints?.[detail.index])
-        this.change(() => {
-          link.waypoints?.splice(detail.index, 1);
-        });
-      return;
-    }
-    if (detail.action === 'property') {
-      const selected = this.selected();
-      if (!selected) return;
-      if (detail.name.includes('.') || detail.name === 'notes' || detail.name === 'cableType') {
-        if (this.state.selection)
-          this.changePlanning(this.state.selection.kind, selected.id, detail.name, detail.value);
-        return;
-      }
-      const allowed =
-        this.state.selection?.kind === 'device'
-          ? ['name', 'ip', 'type', 'color', 'x', 'y']
-          : this.state.selection?.kind === 'room'
-            ? ['name', 'color', 'x', 'y', 'width', 'height']
-            : ['name', 'color', 'medium', 'speed'];
-      if (!allowed.includes(detail.name)) return;
-      if (Object.is(Reflect.get(selected, detail.name), detail.value)) return;
-      this.change(() => {
-        if ('type' in selected && detail.name === 'type')
-          detachComponent(this.state.document, selected);
-        Object.assign(selected, { [detail.name]: detail.value });
-      });
-    }
+    this.editor.handle(detail);
   }
   selected() {
-    const selection = this.state.selection;
-    return !selection
-      ? undefined
-      : (selection.kind === 'device'
-          ? this.state.document.devices
-          : selection.kind === 'room'
-            ? this.state.document.rooms
-            : this.state.document.links
-        ).find((item) => item.id === selection.id);
+    return this.editor.selected();
   }
   changePlanning(
     kind: PlanningKind,
@@ -554,32 +304,11 @@ export class PlanYourNetApp extends HTMLElement {
     name: string,
     value: PlanningValue,
     deviceIds?: string[],
-  ): void {
-    try {
-      const document = updatePlanning(this.state.document, kind, id, name, value, deviceIds);
-      if (JSON.stringify(document) === JSON.stringify(this.state.document)) return;
-      this.change(() => {
-        this.state.document = document;
-      }, true);
-    } catch (error) {
-      this.toast(errorMessage(error));
-    }
+  ) {
+    this.editor.changePlanning(kind, id, name, value, deviceIds);
   }
   addWaypoint(id: string, point: MapPoint, index: number) {
-    const link = this.state.document.links.find((entry) => entry.id === id);
-    if (!link || !this.state.editing) return;
-    if ((link.waypoints?.length || 0) >= 100) {
-      this.toast(t('error.invalidWaypoints'));
-      return;
-    }
-    this.change(() => {
-      link.waypoints ||= [];
-      link.waypoints.splice(Math.max(0, Math.min(link.waypoints.length, index)), 0, {
-        x: Math.max(-20000, Math.min(20000, Math.round(point.x / 10) * 10)),
-        y: Math.max(-20000, Math.min(20000, Math.round(point.y / 10) * 10)),
-      });
-      this.state.selection = { kind: 'link', id: link.id };
-    });
+    this.editor.addWaypoint(id, point, index);
   }
   async action(action: string) {
     const active = document.activeElement;
@@ -606,20 +335,10 @@ export class PlanYourNetApp extends HTMLElement {
       return;
     }
     if (action === 'edit' || action === 'view' || action === 'build') {
-      this.canvas.cancel();
-      this.state.editing = action === 'edit';
-      this.state.mode = action;
-      this.state.tool = 'select';
-      this.state.connecting = null;
-      this.state.selection = null;
-      this.state.multiSelection = [];
-      this.classList.remove('palette-open', 'inspector-open');
-      this.refresh();
-      requestAnimationFrame(() => this.canvas.render());
+      this.setAppMode(action);
       return;
     }
     if (action === 'deselect') {
-      this.state.selection = null;
       this.state.multiSelection = [];
       this.refresh();
       return;
@@ -652,80 +371,22 @@ export class PlanYourNetApp extends HTMLElement {
       return;
     }
     if (action === 'save-json') {
-      await this.saveJson();
+      await this.files.saveJson();
       return;
     }
     if (action === 'mark-actual') {
-      if (this.state.mode !== 'edit') return;
-      const devices = this.state.document.devices;
-      const hasIncompleteDevice = devices.some(
-        (device) => !device.planning?.purchased || !device.planning?.installed,
-      );
-      const hasIncompleteLink = this.state.document.links.some((link) =>
-        link.medium === 'wireless'
-          ? !link.planning?.installed
-          : !link.planning?.purchased || !link.planning?.installed,
-      );
-      if (!hasIncompleteDevice && !hasIncompleteLink) return;
-      this.change(() => {
-        for (const device of this.state.document.devices)
-          device.planning = { ...device.planning, purchased: true, installed: true };
-        for (const link of this.state.document.links)
-          link.planning =
-            link.medium === 'wireless'
-              ? { ...link.planning, installed: true }
-              : { ...link.planning, purchased: true, installed: true };
-      });
-      this.toast(t('actualStateSet'));
+      this.commands.execute(action);
       return;
     }
     if (action === 'export-shopping') {
-      const rows = [
-        [
-          t('room'),
-          t('name'),
-          t('deviceType'),
-          t('quantity'),
-          t('unitPrice'),
-          t('lengthMeters'),
-          t('lineTotal'),
-          t('notes'),
-        ],
-        ...planningRows(
-          planningEntries(this.state.document).filter(
-            (entry) => entry.costable && !entry.item.planning?.purchased,
-          ),
-        ).map((entry) => [
-          entry.room?.name || t('roomUnassigned'),
-          entry.item.name ||
-            (entry.kind === 'link'
-              ? `${this.state.document.devices.find((device) => device.id === entry.item.source)?.name} → ${this.state.document.devices.find((device) => device.id === entry.item.target)?.name}`
-              : ''),
-          entry.kind === 'device'
-            ? deviceName(entry.item.type)
-            : entry.kind === 'link'
-              ? mediumName(entry.item.medium)
-              : t('material'),
-          entry.kind === 'device'
-            ? entry.devices?.length || 1
-            : (entry.item.planning?.quantity ?? 1),
-          entry.item.planning?.unitPrice ?? '',
-          entry.kind === 'link' ? (entry.item.planning?.lengthMeters ?? '') : '',
-          !entryPriced(entry) ? '' : money(entryCostCents(entry)),
-          entry.item.planning?.notes || '',
-        ]),
-      ];
-      downloadFile(
-        this.state.document.name,
-        '\ufeff' + rows.map((row) => row.map(csvCell).join(';')).join('\r\n'),
-        'csv',
-      );
+      this.files.exportShopping();
       return;
     }
     if (!this.state.editing && this.state.mode !== 'build') {
       this.toast(t('editingRequired'));
       return;
     }
+    if (this.commands.execute(action)) return;
     if (action === 'add-material') {
       const id = NetworkModel.id();
       this.assembly.openItems.set(`material:${id}`, true);
@@ -740,28 +401,7 @@ export class PlanYourNetApp extends HTMLElement {
       return;
     }
     if (action === 'import') {
-      const picker = window as unknown as FilePickerApi;
-      if (picker.showOpenFilePicker) await this.importWithPicker(picker);
-      else (this.querySelector('.file-input') as HTMLInputElement).click();
-      return;
-    }
-    if (action === 'add-bend' || action === 'reset-route') {
-      const link = this.selected();
-      if (!link || !('source' in link)) return;
-      if (action === 'reset-route') {
-        this.change(() => {
-          delete link.waypoints;
-        });
-        return;
-      }
-      const source = this.state.document.devices.find((device) => device.id === link.source),
-        target = this.state.document.devices.find((device) => device.id === link.target);
-      if (source && target)
-        this.addWaypoint(
-          link.id,
-          NetworkModel.route(link, source, target).label,
-          Math.floor((link.waypoints?.length || 0) / 2),
-        );
+      await this.files.import();
       return;
     }
     if (action === 'undo' || action === 'redo') {
@@ -771,80 +411,10 @@ export class PlanYourNetApp extends HTMLElement {
       if (!next) return;
       to.push(NetworkModel.clone(this.state.document));
       this.state.document = next;
-      this.state.selection = null;
       this.state.multiSelection = [];
       this.state.connecting = null;
       this.save();
       this.refresh();
-      return;
-    }
-    if (action === 'delete' && (this.state.selection || this.state.multiSelection.length)) {
-      const selections = this.state.multiSelection.length
-        ? this.state.multiSelection
-        : this.state.selection
-          ? [this.state.selection]
-          : [];
-      const deviceIds = new Set(
-        selections.filter((item) => item.kind === 'device').map((item) => item.id),
-      );
-      const roomIds = new Set(
-        selections.filter((item) => item.kind === 'room').map((item) => item.id),
-      );
-      const linkIds = new Set(
-        selections.filter((item) => item.kind === 'link').map((item) => item.id),
-      );
-      this.change(() => {
-        this.state.document.devices = this.state.document.devices.filter(
-          (item) => !deviceIds.has(item.id),
-        );
-        this.state.document.rooms = this.state.document.rooms.filter(
-          (item) => !roomIds.has(item.id),
-        );
-        this.state.document.links = this.state.document.links.filter(
-          (item) =>
-            !linkIds.has(item.id) && !deviceIds.has(item.source) && !deviceIds.has(item.target),
-        );
-        this.state.document.materials?.forEach((item) => {
-          if (item.roomId && roomIds.has(item.roomId)) delete item.roomId;
-        });
-        this.state.selection = null;
-        this.state.multiSelection = [];
-        this.state.connecting = null;
-      });
-      return;
-    }
-    if (action === 'duplicate') {
-      const selected = this.selected();
-      if (!selected || !('x' in selected)) return;
-      this.change(() => {
-        if ('type' in selected) {
-          const copy = addDeviceReference(
-            this.state.document,
-            selected,
-            { x: selected.x + 40, y: selected.y + 40 },
-            `${selected.name.slice(0, 110)} ${t('copySuffix')}`,
-          );
-          this.state.selection = { kind: 'device', id: copy.id };
-          this.state.multiSelection = [];
-          return;
-        }
-        const copy = {
-          ...structuredClone(selected),
-          id: NetworkModel.id(),
-          name: `${selected.name.slice(0, 110)} ${t('copySuffix')}`,
-          x: selected.x + 40,
-          y: selected.y + 40,
-        };
-        this.state.document.rooms.push(copy);
-        this.state.selection = { kind: 'room', id: copy.id };
-        this.state.multiSelection = [];
-      });
-      return;
-    }
-    if (action === 'detach-reference') {
-      const selected = this.selected();
-      if (selected && 'type' in selected)
-        this.change(() => detachComponent(this.state.document, selected));
       return;
     }
     if ((action === 'new' || action === 'demo') && (await this.confirmReplace())) {
@@ -855,10 +425,9 @@ export class PlanYourNetApp extends HTMLElement {
     }
   }
   replace(model: MapDocument, fileHandle: WritableFileHandle | null = null) {
-    this.jsonFileHandle = fileHandle;
+    this.files.setHandle(fileHandle);
     this.change(() => {
       this.state.document = model;
-      this.state.selection = null;
       this.state.multiSelection = [];
       this.state.connecting = null;
       this.state.tool = 'select';
@@ -868,7 +437,6 @@ export class PlanYourNetApp extends HTMLElement {
   private startTour(): void {
     const previous = {
       mode: this.state.mode || 'edit',
-      selection: this.state.selection,
       multiSelection: [...this.state.multiSelection],
       tool: this.state.tool,
       palette: this.classList.contains('palette-open'),
@@ -883,14 +451,13 @@ export class PlanYourNetApp extends HTMLElement {
           this.classList.add('palette-open');
         if (step === 'properties') {
           const device = this.state.document.devices[0];
-          if (device) this.state.selection = { kind: 'device', id: device.id };
+          if (device) this.state.multiSelection = [{ kind: 'device', id: device.id }];
           if (innerWidth <= 950) this.classList.add('inspector-open');
         }
         this.refresh();
       },
       () => {
         void this.action(previous.mode);
-        this.state.selection = previous.selection;
         this.state.multiSelection = previous.multiSelection;
         this.state.tool = previous.tool;
         this.classList.toggle('palette-open', previous.palette);
@@ -904,126 +471,39 @@ export class PlanYourNetApp extends HTMLElement {
     if (!dialog) return Promise.resolve(false);
     dialog.returnValue = '';
     dialog.showModal();
-    return new Promise((resolve) =>
+    return new Promise<boolean>((resolve) =>
       dialog.addEventListener('close', () => resolve(dialog.returnValue === 'confirm'), {
         once: true,
       }),
     );
   }
   export(format: 'json' | 'svg' = 'json') {
-    const contents =
-      format === 'svg' ? this.canvas.createSvg() : JSON.stringify(this.state.document, null, 2);
-    downloadFile(this.state.document.name, contents, format);
-    this.toast(t('exported', { format: format.toUpperCase() }));
+    this.files.export(format);
   }
   parseFile(contents: string, svg: boolean): MapDocument {
     return parseDocument(contents, svg);
   }
   async importFile(input: HTMLInputElement) {
-    const file = input.files?.[0];
-    input.value = '';
-    if (file) await this.importSelectedFile(file);
-  }
-  private async importWithPicker(picker: FilePickerApi): Promise<void> {
-    try {
-      const [handle] = await picker.showOpenFilePicker!({
-        multiple: false,
-        types: [
-          {
-            description: 'Network plan',
-            accept: { 'application/json': ['.json'], 'image/svg+xml': ['.svg'] },
-          },
-        ],
-      });
-      if (!handle) return;
-      await this.importSelectedFile(await handle.getFile(), handle);
-    } catch (error) {
-      if (!(error instanceof DOMException && error.name === 'AbortError'))
-        this.toast(errorMessage(error));
-    }
-  }
-  private async importSelectedFile(file: File, fileHandle: WritableFileHandle | null = null) {
-    if (this.state.mode === 'view') return;
-    try {
-      if (file.size > 5 * 1024 * 1024) throw new Error('error.fileTooLarge');
-      const isSvg = file.name.toLowerCase().endsWith('.svg') || file.type === 'image/svg+xml';
-      const model = this.parseFile(await file.text(), isSvg);
-      if (await this.confirmReplace()) {
-        this.replace(model, isSvg ? null : fileHandle);
-        this.toast(t('imported'));
-      }
-    } catch (error) {
-      this.toast(errorMessage(error));
-    }
-  }
-  private async saveJson(): Promise<void> {
-    const picker = window as unknown as FilePickerApi;
-    let handle = this.jsonFileHandle;
-    try {
-      if (!handle && picker.showSaveFilePicker)
-        handle = await picker.showSaveFilePicker({
-          suggestedName: `${this.state.document.name.replace(/[^\p{L}\p{N}_-]/gu, '-') || 'plan-your-net'}.json`,
-          types: [{ description: 'JSON network plan', accept: { 'application/json': ['.json'] } }],
-        });
-      if (!handle) {
-        this.export('json');
-        return;
-      }
-      let permission = await handle.queryPermission({ mode: 'readwrite' });
-      if (permission !== 'granted')
-        permission = await handle.requestPermission({ mode: 'readwrite' });
-      if (permission !== 'granted') {
-        this.toast(t('savePermissionDenied'));
-        return;
-      }
-      const writable = await handle.createWritable();
-      await writable.write(JSON.stringify(this.state.document, null, 2));
-      await writable.close();
-      this.jsonFileHandle = handle;
-      this.toast(t('jsonSaved'));
-    } catch (error) {
-      if (!(error instanceof DOMException && error.name === 'AbortError'))
-        this.toast(t('saveFailed'));
-    }
+    await this.files.importFile(input);
   }
   keydown(event: KeyboardEvent) {
     const target = eventElement(event);
     if (target?.closest('input, select, textarea, dialog') || this.querySelector('dialog[open]'))
       return;
-    if (event.key === 'Escape') {
+    const shortcut = appShortcut(event);
+    if (!shortcut) return;
+    event.preventDefault();
+    if (shortcut === 'escape') {
       this.canvas.cancel();
       this.state.tool = 'select';
       this.state.connecting = null;
-      this.state.selection = null;
+      this.state.multiSelection = [];
       this.classList.remove('palette-open', 'inspector-open');
       this.refresh();
-      return;
-    }
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
-      event.preventDefault();
-      void this.saveJson();
-      return;
-    }
-    if ((event.ctrlKey || event.metaKey) && ['z', 'y'].includes(event.key.toLowerCase())) {
-      event.preventDefault();
-      void this.action(event.shiftKey || event.key.toLowerCase() === 'y' ? 'redo' : 'undo');
-      return;
-    }
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
-    const shortcuts = {
-      v: 'select',
-      h: 'pan',
-      r: 'room',
-      c: 'connect',
-      Delete: 'delete',
-      Backspace: 'delete',
-    } as Record<string, string>;
-    if (shortcuts[event.key]) {
-      event.preventDefault();
-      void this.action(shortcuts[event.key]);
-    }
-    if (event.key === '+' || event.key === '=') this.canvas.zoom(1.2);
-    if (event.key === '-') this.canvas.zoom(1 / 1.2);
-    if (event.key.toLowerCase() === 'f') this.canvas.fit();
+    } else if (shortcut === 'save') void this.files.saveJson();
+    else if (shortcut === 'fit') this.canvas.fit();
+    else if (shortcut === 'zoom-in') this.canvas.zoom(1.2);
+    else if (shortcut === 'zoom-out') this.canvas.zoom(1 / 1.2);
+    else void this.action(shortcut);
   }
 }

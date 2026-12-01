@@ -1,6 +1,7 @@
 import type { CustomDeviceType } from './types';
 
 export const colors = ['#167d67', '#3972cf', '#885fc1', '#dc8c25', '#d75769', '#697987'];
+export const statusColors = { actual: '#24c6b0', planned: '#ff9f1c' } as const;
 export const customDeviceIcons = [
   'camera',
   'cctv',

@@ -102,7 +102,6 @@ export interface MapCamera extends MapPoint {
 }
 export interface EditorState {
   document: MapDocument;
-  selection: MapSelection;
   multiSelection: MapItemSelection[];
   tool: MapTool;
   editing: boolean;
