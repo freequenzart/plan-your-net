@@ -57,7 +57,7 @@
     "lucide": "1.78.0"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.1",
+    "@playwright/test": "^1.65.2",
     "@types/node": "^26.6.6",
     "electron": "^45.5.0",
     "electron-builder": "^26.18.0",
