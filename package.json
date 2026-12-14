@@ -55,7 +55,7 @@
     "tar@<8.0.2": "^8.1.8"
   },
   "dependencies": {
-    "lucide": "1.78.0"
+    "lucide": "1.90.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",
