@@ -2,6 +2,12 @@
 
 All notable changes are documented here. Versions follow Semantic Versioning.
 
+## Unreleased
+
+### Security
+
+- Override vulnerable transitive node-tar versions with tar 8.1.8 or newer, restoring the high-severity dependency audit gate in pull-request CI without disabling security checks.
+
 ## 1.3.1 (01.12.2026)
 
 ### Security
