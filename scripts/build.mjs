@@ -1,4 +1,5 @@
 import { build, context } from 'esbuild';
+import packageMetadata from '../package.json' with { type: 'json' };
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { watch } from 'node:fs';
 import { resolve } from 'node:path';
@@ -28,7 +29,10 @@ export function buildOptions(development = false, watching = false, destination 
     sourcemap: development || watching,
     assetNames: 'fonts/[name]-[hash]',
     loader: { '.ttf': 'file' },
-    define: { __DEV__: String(development) },
+    define: {
+      __DEV__: String(development),
+      __APP_VERSION__: JSON.stringify(packageMetadata.version),
+    },
     logLevel: 'info',
     plugins: [
       {
