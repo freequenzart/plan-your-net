@@ -2,10 +2,17 @@
 
 All notable changes are documented here. Versions follow Semantic Versioning.
 
-## Unreleased
+## 1.3.4 (17.12.2026)
+
+### Added
+
+- Read the application version from package metadata and inject it into the footer at build time.
+
+## 1.3.3 (17.12.2026)
 
 ### Security
 
+- Override vulnerable transitive glob dependency with glob 14.0.9, fixing the absolute ignore pattern bypass when root paths contain braces.
 - Override vulnerable transitive node-tar versions with tar 8.1.8 or newer, restoring the high-severity dependency audit gate in pull-request CI without disabling security checks.
 
 ## 1.3.1 (01.12.2026)
