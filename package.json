@@ -51,6 +51,7 @@
     "release:check": "node scripts/check-release.mjs"
   },
   "overrides": {
+    "glob": "^14.0.6",
     "minimatch@>=7.0.0 <11.0.1": "^11.0.1",
     "tar@<8.0.2": "^8.1.8"
   },
