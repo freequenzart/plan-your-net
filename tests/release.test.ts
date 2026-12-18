@@ -14,7 +14,8 @@ test('release artifacts contain a portable website, licenses and matching checks
   const directory = await mkdtemp(join(tmpdir(), 'plan-your-net-release-'));
   context.after(() => rm(directory, { recursive: true, force: true }));
   await mkdir(join(directory, 'dist', 'assets'), { recursive: true });
-  await mkdir(join(directory, 'release'));
+  for (const bundle of ['nsis', 'dmg', 'deb', 'appimage'])
+    await mkdir(join(directory, 'desktop-assets', bundle), { recursive: true });
   await writeFile(
     join(directory, 'package.json'),
     JSON.stringify({ name: 'plan-your-net', version: '1.2.3' }),
@@ -28,9 +29,17 @@ test('release artifacts contain a portable website, licenses and matching checks
     'assets/app.js.map': 'not included',
   }))
     await writeFile(join(directory, 'dist', file), contents);
-  const executable = Buffer.from('synthetic executable fixture');
-  await writeFile(join(directory, 'release', 'Plan-Your-Net-1.2.3-x64.exe'), executable);
-  execFileSync(process.execPath, [script], { cwd: directory });
+  const bundles = {
+    'nsis/plan-your-net_1.2.3_x64-setup.exe': Buffer.from('synthetic Windows installer'),
+    'dmg/Plan Your Net_1.2.3_aarch64.dmg': Buffer.from('synthetic macOS installer'),
+    'deb/plan-your-net_1.2.3_amd64.deb': Buffer.from('synthetic Debian package'),
+    'appimage/plan-your-net_1.2.3_amd64.AppImage': Buffer.from('synthetic Linux AppImage'),
+  };
+  for (const [file, contents] of Object.entries(bundles))
+    await writeFile(join(directory, 'desktop-assets', file), contents);
+  execFileSync(process.execPath, [script, '--desktop-assets', 'desktop-assets'], {
+    cwd: directory,
+  });
   const archive = await readFile(join(directory, 'artifacts', 'Plan-Your-Net-1.2.3-web.zip'));
   const entries = unzipSync(archive);
   assert(entries['index.html']);
@@ -43,11 +52,11 @@ test('release artifacts contain a portable website, licenses and matching checks
       `${createHash('sha256').update(archive).digest('hex')}  Plan-Your-Net-1.2.3-web.zip`,
     ),
   );
-  assert(
-    sums.includes(
-      `${createHash('sha256').update(executable).digest('hex')}  Plan-Your-Net-1.2.3-x64.exe`,
-    ),
-  );
+  for (const [file, contents] of Object.entries(bundles)) {
+    const name = `Plan-Your-Net-1.2.3-${file.replaceAll('/', '-')}`;
+    assert(sums.includes(`${createHash('sha256').update(contents).digest('hex')}  ${name}`));
+    assert.deepEqual(await readFile(join(directory, 'artifacts', name)), contents);
+  }
   execFileSync(process.execPath, [script, '--check-version', 'v1.2.3'], { cwd: directory });
   assert.throws(() =>
     execFileSync(process.execPath, [script, '--check-version', 'v9.9.9'], {
@@ -62,5 +71,10 @@ test('release artifacts contain a portable website, licenses and matching checks
   assert.deepEqual(
     await readFile(join(directory, 'artifacts', 'Plan-Your-Net-1.2.3-web.zip')),
     archive,
+  );
+  await assert.rejects(
+    readFile(
+      join(directory, 'artifacts', 'Plan-Your-Net-1.2.3-nsis-plan-your-net_1.2.3_x64-setup.exe'),
+    ),
   );
 });

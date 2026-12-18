@@ -2,9 +2,9 @@
 
 **Draw your network. Plan the equipment. Work through the rollout.**
 
-A local network planner built with native Web Components, strict TypeScript, and esbuild. The web build is a static frontend with no backend or runtime dependency on Node.js. An optional Electron build packages the same frontend as a desktop app with its own bundled runtime. Fonts, icons, and language packs are bundled locally; neither version needs an application server or third-party network requests.
+A local network planner built with native Web Components, strict TypeScript, and esbuild. The standalone web build is the primary version: it is a static frontend with no backend or runtime dependency on Node.js. An optional Tauri desktop shell packages the same frontend with a small Rust host and native file dialogs. Fonts, icons, and language packs are bundled locally; neither version needs an application server or third-party network requests.
 
-MIT licensed · German / English · Light / dark · Static web + Windows x64 desktop
+MIT licensed · German / English · Light / dark · Standalone web + Windows / macOS / Linux desktop
 
 ![Plan Your Net editor with a synthetic example network](docs/images/editor.png)
 
@@ -17,7 +17,7 @@ MIT licensed · German / English · Light / dark · Static web + Windows x64 des
 
 Formerly developed as Netmap. Existing plans remain compatible; the previous storage/profile identifiers are deliberately retained. The project is hosted at [github.com/freequenzart/plan-your-net](https://github.com/freequenzart/plan-your-net); this is not a trademark or name-availability assessment.
 
-For prebuilt downloads, planned release assets are `Plan-Your-Net-<version>-web.zip`, `Plan-Your-Net-<version>-x64.exe`, and `SHA256SUMS.txt`. No release has been published yet; see [the repository Releases page](https://github.com/freequenzart/plan-your-net/releases) and [the release checklist](docs/RELEASING.md).
+For prebuilt downloads, planned release assets are a standalone web ZIP, a Windows installer, a macOS disk image, Linux DEB/AppImage packages, and `SHA256SUMS.txt`. Tagged releases are created as drafts for manual review; see [the repository Releases page](https://github.com/freequenzart/plan-your-net/releases) and [the release checklist](docs/RELEASING.md).
 
 ## Getting started
 
@@ -59,7 +59,7 @@ Development and watch compilation use esbuild for fast transpilation; they do no
 
 The first launch opens an editable example. **File → New plan** creates an empty document. Replacing a plan requires confirmation and can be undone.
 
-## Electron desktop application
+## Tauri desktop application
 
 ### Release checks and archives
 
@@ -70,49 +70,49 @@ The first launch opens an editable example. **File → New plan** creates an emp
 | `npm run test:e2e:ui`       | Open the interactive browser-test runner                                                                                    |
 | `npm run screenshots`       | Generate documentation images from fresh synthetic demo data                                                                |
 | `npm run release:web`       | Build the web ZIP and SHA-256 checksum in `artifacts/`                                                                      |
-| `npm run release:artifacts` | Assemble an already built website and Windows EXE into `artifacts/` with checksums                                          |
+| `npm run release:artifacts` | Assemble the web ZIP and built Tauri installers into `artifacts/` with checksums                                            |
 
 Artifact generation replaces the generated `artifacts/` directory; do not store personal files there. Production builds omit source maps; development/watch builds retain them. See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), and [docs/RELEASING.md](docs/RELEASING.md).
 
-The web commands above are unchanged. Electron uses the same TypeScript components, styles, language packs, storage schema, and JSON/SVG implementation, plus a small desktop main process in `electron/main.ts`.
+The standalone web build remains the primary product and does not require Rust or Tauri. The optional Tauri shell embeds the same frontend and adds native open/save dialogs through narrowly scoped plugins.
 
 ```sh
-npm run dev:electron
+npm run dev:tauri
 ```
 
-This builds the renderer and main process into `dist-electron-dev/`, watches their dependencies, and restarts the Electron window after successful changes. HTML and public-asset changes are also watched. Restarts clear temporary selection and undo history but keep completed edits in the separate development profile. Closing the window does not stop the watcher; use Ctrl+C in the terminal. Type checking remains available through `npm run typecheck:watch`.
+This starts the web development server on `127.0.0.1:8000` and opens it in the Tauri window. Frontend changes rebuild through esbuild; Rust changes rebuild through Cargo. Stop both with Ctrl+C.
 
-To build and run the desktop release locally:
+Install Rust 1.94 or newer, Node.js 22 or newer, and the platform build prerequisites described in the [Tauri prerequisites guide](https://v2.tauri.app/start/prerequisites/). Linux builds need WebKitGTK 4.1 and GTK development packages; Windows needs the MSVC C++ build tools; macOS needs Xcode Command Line Tools.
+
+Build the native app and platform installer for the current host:
 
 ```sh
-npm run build:electron
-npm run start:electron
+npm run build:tauri
+npm run test:tauri
 ```
 
 ### Desktop commands
 
-| Command                        | Purpose                                                                                   |
-| ------------------------------ | ----------------------------------------------------------------------------------------- |
-| `npm run dev:electron`         | Watch renderer/main process and restart the desktop window on changes                     |
-| `npm run build:electron`       | Strict type check, desktop renderer, and bundled Electron main process                    |
-| `npm run start:electron`       | Run an existing desktop build without rebuilding                                          |
-| `npm run package:electron`     | Build and package a portable Windows x64 executable in `release/`                         |
-| `npm run package:electron:dir` | Build an unpacked Windows x64 app in `release/win-unpacked/`                              |
-| `npm run test:electron`        | Build, launch with an isolated test profile, verify renderer/SVG/Node isolation, and exit |
+| Command               | Purpose                                                                           |
+| --------------------- | --------------------------------------------------------------------------------- |
+| `npm run dev:tauri`   | Run the native window with the watched standalone frontend                        |
+| `npm run build:tauri` | Build the frontend and host-platform installer                                    |
+| `npm run test:tauri`  | Run Rust formatting/tests and compile the Tauri app without creating an installer |
+| `npm run test:e2e`    | Build and test the shared web workflows in Chromium                               |
 
-The portable artifact is named `Plan-Your-Net-<version>-x64.exe`. It does not need a separate Electron or Node.js installation on the target machine. The unpacked app requires the complete `win-unpacked/` folder, not only its executable. The supplied package targets are Windows x64; macOS/Linux distribution and signing are not configured. Initial installs and packaging may download Electron and packaging binaries.
+GitHub tag builds create a Windows x64 NSIS installer, a macOS DMG for the runner architecture, and Linux x64 DEB and AppImage packages, alongside the standalone web ZIP. Desktop packages use the operating system's WebView: WebView2 on Windows, WebKit on macOS, and WebKitGTK on Linux. The Windows installer downloads the WebView2 bootstrapper if needed; Linux machines need compatible WebKitGTK runtime libraries.
 
-Artifacts are **unsigned**. Windows SmartScreen or organizational policies may display a warning or block an unknown application. No automatic publishing, updates, or elevated installation are configured. Code signing requires a separately configured certificate. The icon is generated automatically from `public/favicon.svg` as a multi-resolution ICO (16–256 px) and a window PNG. It is embedded in both the application executable and the portable executable. Changing the SVG and rebuilding updates all desktop icons. Resource editing is enabled while code signing remains disabled.
+Artifacts are **unsigned**. Windows SmartScreen and macOS Gatekeeper may warn about downloads. No automatic updates or code signing are configured. Desktop icons for each platform are generated from `public/favicon.svg` with `npx tauri icon public/favicon.svg --output src-tauri/icons`.
 
-Build outputs are independent: web uses `dist/`, desktop release uses `dist-electron/`, desktop development uses `dist-electron-dev/`, and packaged artifacts use `release/`. Web development and Electron development can run together. Do not run multiple writers for the same output directory, or package while the desktop release is running from the build directory.
+Build outputs are independent: web uses `dist/`, native bundles use `src-tauri/target/`, and release archives/checksums use `artifacts/`. The web app remains usable by opening its built `dist/index.html` or deploying `dist/` to static hosting, even without Rust installed.
 
 ### Desktop storage and security
 
-Release data is stored in Electron's `Netmap` user-data profile, normally `%APPDATA%/Netmap` on Windows. Development uses `%APPDATA%/Netmap Development`; smoke tests use a separate temporary profile. Portable refers to the executable: user data is still stored in the user's profile, not next to the executable.
+Tauri desktop data is stored in the operating system's application-data profile. Browser and desktop storage are separate. Existing Electron profile data is not migrated automatically; export a plan as JSON or Plan Your Net SVG from the old desktop app and import it into Tauri.
 
-Desktop and browser storage are separate. Export JSON or a Plan Your Net SVG from the web app, then import it in the desktop app to transfer a plan. The document and preference keys remain unchanged. Production and development builds do not modify each other's stored plans.
+The document and preference keys remain unchanged within each webview profile. Native file access is limited to files the user selects through the open/save dialogs; no general filesystem or shell access is exposed to the frontend.
 
-The desktop renderer has Node integration disabled, context isolation and Chromium sandboxing enabled, a restrictive content-security policy, and no preload bridge. Unexpected navigation, popups, webviews, and permission requests are blocked. Only exports generated as blob URLs by the main application window can open a download/save dialog. Only one instance per profile is allowed. No remote URL is used for desktop development.
+The Tauri window applies a restrictive content-security policy and grants only the dialog and selected-file read/write operations used by the app. No remote application URL, Node.js API, shell plugin, or elevated installation is used.
 
 ## Editing
 
@@ -207,11 +207,11 @@ Import limits: 5 MB, 1000 devices, 300 rooms, 5000 connections, 100 control poin
 
 ## License and community
 
-The project is licensed under the [MIT license](LICENSE). Third-party fonts, icons, and the Electron runtime keep their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). License files are included in web and desktop distributions.
+The project is licensed under the [MIT license](LICENSE). Third-party fonts, icons, Tauri components, and system WebViews keep their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). License files are included in web and desktop distributions.
 
 Project co-author: GitHub Copilot.
 
-Contributions follow [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md), not through ordinary public issues. Private vulnerability reporting and `main` branch protections are enabled; merges require successful Ubuntu and Windows CI checks. GitHub workflows run checks on branches/PRs and build a draft release for a matching version tag; no release has been published yet.
+Contributions follow [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md), not through ordinary public issues. Private vulnerability reporting and `main` branch protections are enabled; merges require successful Linux, Windows, and macOS CI checks. GitHub workflows run checks on branches/PRs and build a draft release for a matching version tag.
 
 ## Structure
 
@@ -228,14 +228,12 @@ src/
 	styles/                  Fonts, base, layout, canvas, panels, controls, responsive rules
 	assets/fonts/            Local font source files
 public/                    Favicon and third-party licenses copied into the build
-scripts/                   Build, watch, development server, static preview
-electron/                  Sandboxed desktop window, lifecycle, download and navigation policies
+scripts/                   Build, watch, development server, static preview, release assembly
+src-tauri/                 Rust/Tauri shell, capabilities, icons, and native build config
 tests/                     TypeScript routing, validation, storage, and locale regression tests
 dist/                      Generated deployable output, ignored by Git
-dist-electron/             Desktop main.cjs and shared frontend under web/
-dist-electron-dev/         Isolated watched desktop development output
-release/                  Windows portable executable or unpacked application
-electron-builder.config.cjs Desktop packaging configuration
+src-tauri/target/           Generated desktop bundles, ignored by Git
+release/                   Local packaging scratch output, ignored by Git
 index.html                 Root entry and build HTML template
 tsconfig.json              Strict TypeScript configuration
 package-lock.json          Reproducible dependency versions

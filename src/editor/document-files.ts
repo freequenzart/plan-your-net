@@ -9,6 +9,7 @@ import {
   type WritableFileHandle,
 } from '../services/files';
 import { money } from '../ui/planning-fields';
+import { isDesktopApp, openDesktopTextFile, saveDesktopTextFile } from '../services/desktop-files';
 
 interface FileEffects {
   state: () => EditorState;
@@ -21,6 +22,7 @@ interface FileEffects {
 
 export class DocumentFiles {
   private jsonFileHandle: WritableFileHandle | null = null;
+  private desktopJsonPath: string | null = null;
 
   constructor(private readonly effects: FileEffects) {}
 
@@ -28,15 +30,19 @@ export class DocumentFiles {
     this.jsonFileHandle = handle;
   }
 
-  export(format: 'json' | 'svg' = 'json') {
+  async export(format: 'json' | 'svg' = 'json') {
     const document = this.effects.state().document;
     const contents =
       format === 'svg' ? this.effects.createSvg() : JSON.stringify(document, null, 2);
-    downloadFile(document.name, contents, format);
-    this.effects.toast(t('exported', { format: format.toUpperCase() }));
+    try {
+      if (await downloadFile(document.name, contents, format))
+        this.effects.toast(t('exported', { format: format.toUpperCase() }));
+    } catch {
+      this.effects.toast(t('saveFailed'));
+    }
   }
 
-  exportShopping() {
+  async exportShopping() {
     const document = this.effects.state().document;
     const rows = [
       [
@@ -71,14 +77,39 @@ export class DocumentFiles {
         entry.item.planning?.notes || '',
       ]),
     ];
-    downloadFile(
-      document.name,
-      '\ufeff' + rows.map((row) => row.map(csvCell).join(';')).join('\r\n'),
-      'csv',
-    );
+    try {
+      if (
+        await downloadFile(
+          document.name,
+          '\ufeff' + rows.map((row) => row.map(csvCell).join(';')).join('\r\n'),
+          'csv',
+        )
+      )
+        this.effects.toast(t('exported', { format: 'CSV' }));
+    } catch {
+      this.effects.toast(t('saveFailed'));
+    }
   }
 
   async import() {
+    if (this.effects.state().mode === 'view') return;
+    if (isDesktopApp()) {
+      try {
+        const selected = await openDesktopTextFile();
+        if (selected)
+          await this.importText(
+            selected.contents,
+            selected.name,
+            selected.size,
+            null,
+            selected.path,
+          );
+      } catch (error) {
+        this.effects.toast(errorMessage(error));
+      }
+      return;
+    }
+
     const picker = window as unknown as FilePickerApi;
     if (!picker.showOpenFilePicker) {
       this.effects.chooseInput();
@@ -109,12 +140,24 @@ export class DocumentFiles {
 
   private async importSelectedFile(file: File, fileHandle: WritableFileHandle | null = null) {
     if (this.effects.state().mode === 'view') return;
+    await this.importText(await file.text(), file.name, file.size, fileHandle, null);
+  }
+
+  private async importText(
+    contents: string,
+    name: string,
+    size: number,
+    fileHandle: WritableFileHandle | null,
+    desktopPath: string | null,
+  ) {
+    if (this.effects.state().mode === 'view') return;
     try {
-      if (file.size > 5 * 1024 * 1024) throw new Error('error.fileTooLarge');
-      const isSvg = file.name.toLowerCase().endsWith('.svg') || file.type === 'image/svg+xml';
-      const model = parseDocument(await file.text(), isSvg);
+      if (size > 5 * 1024 * 1024) throw new Error('error.fileTooLarge');
+      const isSvg = name.toLowerCase().endsWith('.svg');
+      const model = parseDocument(contents, isSvg);
       if (await this.effects.confirmReplace()) {
         this.effects.replace(model, isSvg ? null : fileHandle);
+        this.desktopJsonPath = isSvg ? null : desktopPath;
         this.effects.toast(t('imported'));
       }
     } catch (error) {
@@ -123,6 +166,25 @@ export class DocumentFiles {
   }
 
   async saveJson(): Promise<void> {
+    if (isDesktopApp()) {
+      const document = this.effects.state().document;
+      const suggestedName = `${document.name.replace(/[^\p{L}\p{N}_-]/gu, '-') || 'plan-your-net'}.json`;
+      try {
+        const path = await saveDesktopTextFile(
+          this.desktopJsonPath,
+          suggestedName,
+          JSON.stringify(document, null, 2),
+          'json',
+        );
+        if (!path) return;
+        this.desktopJsonPath = path;
+        this.effects.toast(t('jsonSaved'));
+      } catch {
+        this.effects.toast(t('saveFailed'));
+      }
+      return;
+    }
+
     const picker = window as unknown as FilePickerApi;
     let handle = this.jsonFileHandle;
     try {

@@ -20,10 +20,20 @@ const required = [
   'public/licenses/LUCIDE-LICENSE',
   'public/licenses/DM-SANS-LICENSE.txt',
   'public/licenses/MANROPE-LICENSE.txt',
+  'rust-toolchain.toml',
+  'src-tauri/Cargo.toml',
+  'src-tauri/Cargo.lock',
+  'src-tauri/build.rs',
+  'src-tauri/src/main.rs',
+  'src-tauri/tauri.conf.json',
+  'src-tauri/capabilities/default.json',
 ];
 for (const path of required)
   assert((await readFile(path, 'utf8')).trim(), `Missing release file: ${path}`);
 const metadata = JSON.parse(await readFile('package.json', 'utf8'));
+const tauriConfig = JSON.parse(await readFile('src-tauri/tauri.conf.json', 'utf8'));
+const tauriCargo = await readFile('src-tauri/Cargo.toml', 'utf8');
+const capability = JSON.parse(await readFile('src-tauri/capabilities/default.json', 'utf8'));
 for (const image of ['docs/images/editor.png', 'docs/images/rollout.png'])
   assert((await readFile(image)).length > 1000, `Missing demo screenshot: ${image}`);
 const lock = JSON.parse(await readFile('package-lock.json', 'utf8'));
@@ -34,13 +44,23 @@ assert.equal(lock.packages[''].name, metadata.name);
 assert.equal(lock.version, metadata.version);
 assert.equal(lock.packages[''].version, metadata.version);
 assert((await readFile('LICENSE', 'utf8')).includes(metadata.author));
+assert.equal(tauriConfig.version, '../package.json');
+assert.match(
+  tauriCargo,
+  new RegExp(`^version = "${metadata.version.replaceAll('.', '\\.')}"$`, 'm'),
+);
+assert(capability.permissions.includes('dialog:allow-open'));
+assert(capability.permissions.includes('dialog:allow-save'));
+assert(capability.permissions.includes('fs:allow-stat'));
+assert(capability.permissions.includes('fs:allow-read-text-file'));
+assert(capability.permissions.includes('fs:allow-write-text-file'));
 
 async function sourceFiles(directory) {
   const result = [];
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const path = join(directory, entry.name);
     if (entry.isDirectory()) result.push(...(await sourceFiles(path)));
-    else if (entry.isFile() && /\.(?:ts|mjs|cjs|ya?ml|json|html|md)$/.test(entry.name))
+    else if (entry.isFile() && /\.(?:ts|mjs|cjs|rs|ya?ml|json|html|md)$/.test(entry.name))
       result.push(path);
   }
   return result;
@@ -50,8 +70,8 @@ function inspectActions(value, path) {
   if (!value || typeof value !== 'object') return;
   if ('uses' in value)
     assert(
-      /^actions\/[a-z-]+@[0-9a-f]{40}$/.test(value.uses),
-      `Action must be pinned to a full commit SHA: ${path}`,
+      /^(?:actions|freequenzart)\/[A-Za-z0-9_.-]+@[0-9a-f]{40}$/.test(value.uses),
+      `Action must be from actions/* or freequenzart/* and pinned to a full commit SHA: ${path}`,
     );
   for (const child of Object.values(value)) inspectActions(child, path);
 }
@@ -93,9 +113,9 @@ const patterns = [
 ];
 for (const path of [
   ...(await sourceFiles('src')),
-  ...(await sourceFiles('electron')),
   ...(await sourceFiles('scripts')),
   ...(await sourceFiles('tests')),
+  ...(await sourceFiles('src-tauri')),
   'index.html',
   'package.json',
 ]) {

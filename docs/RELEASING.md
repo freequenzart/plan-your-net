@@ -9,7 +9,7 @@ The repository is [github.com/freequenzart/plan-your-net](https://github.com/fre
 3. Private vulnerability reporting is enabled. The Code of Conduct lists maintainer [@freequenzart](https://github.com/freequenzart) as the moderation contact.
 4. Secret scanning, push protection, Dependency Graph, Dependabot alerts, and Dependabot security updates are enabled. Actions are restricted to `actions/*` and pinned to full commit SHAs; review these settings if workflow dependencies change.
 5. Review source, history, examples, screenshots, dependency licenses, and artifacts for private data or secrets. `.gitignore` is preventive, not a history or secret scanner.
-6. Review the MIT attribution, THIRD_PARTY_NOTICES.md, and Electron runtime notices. Confirm you have rights to all included material.
+6. Review the MIT attribution, THIRD_PARTY_NOTICES.md, Cargo/npm dependency licenses, and the system-WebView requirements. Confirm you have rights to all included material.
 
 For an optional public web demo, **GitHub Actions** is selected as the source in **Settings → Pages**. Review environment access rules, then manually run **Deploy Web Demo**. No Pages deployment runs automatically on a push. Add the Pages URL to the repository About section only after deployment succeeds.
 
@@ -23,30 +23,30 @@ npm run release:check
 npm run typecheck
 npm run format:check
 npm test
+npm run test:tauri
 npx playwright install chromium
 npm run test:e2e
-npm run test:electron
-npm run package:electron
 npm run build
+npm run build:tauri
 npm run release:artifacts
 ```
 
-Windows x64 packaging is the configured desktop distribution target. Run one writer per output directory. Review the generated EXE on a clean Windows profile. Binaries remain unsigned unless you separately configure a signing provider; never put certificates or credentials in Git.
+Tauri desktop builds require Rust 1.94 or newer and the platform prerequisites in the [Tauri guide](https://v2.tauri.app/start/prerequisites/). Linux requires WebKitGTK 4.1 development libraries, Windows requires MSVC C++ build tools, and macOS requires Xcode Command Line Tools. The release workflow builds Windows x64 NSIS, macOS DMG, and Linux x64 DEB/AppImage assets on native runners. Run one writer per output directory. Binaries remain unsigned unless you separately configure signing; never put certificates or credentials in Git.
 
 For only the static website, run `npm run release:web` to produce the web ZIP and its checksum. For screenshots based exclusively on synthetic example data, run `npm run screenshots` after installing Chromium.
 
-`artifacts/` contains the versioned web ZIP, portable EXE if requested, and `SHA256SUMS.txt`. Extract the ZIP completely and open its index.html, or deploy its contents on static hosting. Checksums are integrity checks, not signatures. To verify a Windows download:
+`artifacts/` contains the versioned web ZIP, available Tauri desktop installers, and `SHA256SUMS.txt`. Extract the ZIP completely and open its index.html, or deploy its contents on static hosting. Checksums are integrity checks, not signatures. To verify a Windows download:
 
 ```powershell
-Get-FileHash '.\Plan-Your-Net-1.1.0-x64.exe' -Algorithm SHA256
+Get-ChildItem '.\Plan-Your-Net-1.4.0-nsis-*.exe' | Get-FileHash -Algorithm SHA256
 ```
 
 ## Tagged GitHub releases
 
 1. Set the intended version in package.json and update package-lock.json. Convert the Unreleased changelog section into dated release notes before publishing.
 2. Let CI pass on the commit to release. Create and push a matching `v<version>` tag, for example `v1.1.0`, when you are ready.
-3. The prepared release workflow verifies the tag, builds/tests the app on Windows, creates artifacts and checksums, and creates a **draft** GitHub release. It uses the repository supplied by GitHub at runtime, not a hardcoded account URL.
-4. Review the draft, attached licenses, checksums, unsigned-Windows warning, and release notes before manually publishing. No npm publishing or automatic-update service is configured.
+3. The release workflow verifies the tag, builds Tauri bundles on Windows, macOS, and Linux, adds the standalone web ZIP and checksums, and creates a **draft** GitHub release. It uses the repository supplied by GitHub at runtime, not a hardcoded account URL.
+4. Review the draft, attached licenses, checksums, unsigned-installer warnings, platform requirements, and release notes before manually publishing. No npm publishing or automatic-update service is configured.
 
 GitHub-hosted CI, release permissions, repository rules, Pages, private reporting, and remote release execution cannot be validated by local checks. Configure and verify these repository settings after pushing the initial branch.
 

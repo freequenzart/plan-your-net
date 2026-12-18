@@ -2,6 +2,19 @@
 
 All notable changes are documented here. Versions follow Semantic Versioning.
 
+## Unreleased
+
+## 1.4.0 (18.12.2026)
+
+### Added
+
+- Add an optional cross-platform Tauri/Rust desktop app with native file dialogs and Windows, macOS, and Linux release bundles.
+
+### Changed
+
+- Keep the standalone web app as the primary product and share its frontend with the desktop shell.
+- Replace Electron desktop packaging with Tauri. Existing Electron profile data is not migrated automatically; transfer plans using JSON or Plan Your Net SVG.
+
 ## 1.3.4 (17.12.2026)
 
 ### Added

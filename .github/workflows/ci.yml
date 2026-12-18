@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -26,6 +26,11 @@ jobs:
         with:
           node-version: '22'
           cache: npm
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.94.0 --profile minimal --component rustfmt --component clippy
+      - name: Install Linux Tauri prerequisites
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y build-essential curl file libssl-dev libxdo-dev libwebkit2gtk-4.1-dev librsvg2-dev patchelf wget
       - run: npm ci
       - run: npm audit --audit-level=high
       - run: npm run release:check
@@ -37,8 +42,7 @@ jobs:
         run: npx playwright install --with-deps chromium
       - if: runner.os == 'Linux'
         run: npx playwright test
-      - if: runner.os == 'Windows'
-        run: npm run test:electron
+      - run: npm run test:tauri
       - if: failure() && runner.os == 'Linux'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
