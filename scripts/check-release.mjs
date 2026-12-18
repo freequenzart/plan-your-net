@@ -70,8 +70,8 @@ function inspectActions(value, path) {
   if (!value || typeof value !== 'object') return;
   if ('uses' in value)
     assert(
-      /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+@[0-9a-f]{40}$/.test(value.uses),
-      `Action must be pinned to a full commit SHA: ${path}`,
+      /^(?:actions|freequenzart)\/[A-Za-z0-9_.-]+@[0-9a-f]{40}$/.test(value.uses),
+      `Action must be from actions/* or freequenzart/* and pinned to a full commit SHA: ${path}`,
     );
   for (const child of Object.values(value)) inspectActions(child, path);
 }
