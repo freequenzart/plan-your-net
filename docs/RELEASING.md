@@ -38,7 +38,7 @@ For only the static website, run `npm run release:web` to produce the web ZIP an
 `artifacts/` contains the versioned web ZIP, available Tauri desktop installers, and `SHA256SUMS.txt`. Extract the ZIP completely and open its index.html, or deploy its contents on static hosting. Checksums are integrity checks, not signatures. To verify a Windows download:
 
 ```powershell
-Get-ChildItem '.\Plan-Your-Net-1.3.4-nsis-*.exe' | Get-FileHash -Algorithm SHA256
+Get-ChildItem '.\Plan-Your-Net-1.4.0-nsis-*.exe' | Get-FileHash -Algorithm SHA256
 ```
 
 ## Tagged GitHub releases
