@@ -14,10 +14,10 @@ Source copies of these notices are in `public/licenses/`. Build output copies th
 
 ## Desktop runtime
 
-Desktop packages additionally distribute Electron, Chromium, Node.js, and their bundled components under their respective licenses. Preserve `LICENSE.electron.txt`, `LICENSES.chromium.html`, and the other runtime notices included by Electron Builder when redistributing the unpacked application. These components are not relicensed under the project's MIT license.
+Desktop packages use Tauri and its first-party plugins, plus the system WebView supplied by Windows, macOS, or Linux. The system WebView and its components retain their upstream licenses and are not relicensed under this project's MIT license. The Windows installer may download Microsoft's WebView2 bootstrapper at install time; the macOS and Linux packages use their system WebKit runtimes.
 
 ## Build and test tooling
 
-TypeScript, esbuild, Electron Builder, sharp, png-to-ico, Prettier, Playwright, fflate, yaml, and other development dependencies are used for building, testing, or assembling releases, rather than loaded by the application renderer. Their packages retain their upstream license files. The dependency lockfile records the resolved tool versions. Review dependency and license changes before publishing updated binaries.
+TypeScript, esbuild, the Tauri CLI, Rust/Cargo, sharp, Prettier, Playwright, fflate, yaml, and other development dependencies are used for building, testing, or assembling releases, rather than loaded as application logic. Their packages retain their upstream license files. The npm and Cargo lockfiles record resolved tool versions. Review dependency and license changes before publishing updated binaries.
 
 This inventory documents the current distribution design; it is not legal advice or a substitute for reviewing the notices and licenses of a particular release.

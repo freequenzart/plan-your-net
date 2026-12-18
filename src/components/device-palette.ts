@@ -7,6 +7,7 @@ import { componentGroups } from '../domain/components';
 import { deviceIcon } from '../domain/catalog';
 import type { MapDocument } from '../domain/types';
 import { downloadFile, parseCustomDeviceType, serializeCustomDeviceType } from '../services/files';
+import { isDesktopApp, openDesktopTextFile } from '../services/desktop-files';
 export class DevicePalette extends HTMLElement {
   private documentModel: MapDocument | null = null;
 
@@ -77,9 +78,21 @@ export class DevicePalette extends HTMLElement {
       if (target.dataset.customCommand) {
         if (target.dataset.customCommand === 'create')
           this.querySelector<HTMLDialogElement>('.custom-device-dialog')?.showModal();
-        else if (target.dataset.customCommand === 'import')
-          this.querySelector<HTMLInputElement>('.custom-device-file')?.click();
-        else this.querySelector<HTMLDialogElement>('.custom-device-dialog')?.close();
+        else if (target.dataset.customCommand === 'import') {
+          if (isDesktopApp()) {
+            void openDesktopTextFile(['json'], 'Custom device type')
+              .then((file) => {
+                if (file)
+                  send(this, {
+                    action: 'import-custom-device-type',
+                    ...parseCustomDeviceType(file.contents),
+                  });
+              })
+              .catch(() =>
+                send(this, { action: 'hint', message: t('error.invalidCustomDeviceType') }),
+              );
+          } else this.querySelector<HTMLInputElement>('.custom-device-file')?.click();
+        } else this.querySelector<HTMLDialogElement>('.custom-device-dialog')?.close();
         return;
       }
       if (target.dataset.customAction) {
@@ -88,7 +101,9 @@ export class DevicePalette extends HTMLElement {
         );
         if (!type) return;
         if (target.dataset.customAction === 'export')
-          downloadFile(type.name, serializeCustomDeviceType(type), 'json');
+          void downloadFile(type.name, serializeCustomDeviceType(type), 'json').catch(() =>
+            send(this, { action: 'hint', message: t('saveFailed') }),
+          );
         else if (!this.documentModel?.devices.some((device) => device.type === type.id))
           send(this, { action: 'remove-custom-device-type', id: type.id });
         return;

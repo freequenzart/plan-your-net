@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { strToU8, zipSync } from 'fflate';
 
@@ -57,16 +57,35 @@ files['START-HERE.txt'] = [
 const assets = [];
 const webName = `Plan-Your-Net-${version}-web.zip`;
 const archive = zipSync(files, { level: 9 });
-let executable;
-const exeName = `Plan-Your-Net-${version}-x64.exe`;
-if (!process.argv.includes('--web')) executable = await readFile(join('release', exeName));
+const webOnly = process.argv.includes('--web');
+const desktopAssetsIndex = process.argv.indexOf('--desktop-assets');
+const desktopDirectory = webOnly
+  ? null
+  : resolve(
+      desktopAssetsIndex === -1
+        ? 'src-tauri/target/release/bundle'
+        : (process.argv[desktopAssetsIndex + 1] ?? ''),
+    );
 await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
 await writeFile(join(output, webName), archive);
 assets.push({ name: webName, contents: archive });
-if (executable) {
-  await cp(join('release', exeName), join(output, exeName));
-  assets.push({ name: exeName, contents: executable });
+if (desktopDirectory) {
+  const desktopFiles = await collect(desktopDirectory);
+  const bundleFiles = Object.keys(desktopFiles).filter((name) =>
+    /\.(?:appimage|deb|dmg|exe|msi|rpm)$/i.test(name),
+  );
+  if (bundleFiles.length === 0)
+    throw new Error(`No Tauri desktop bundles found in ${desktopDirectory}.`);
+
+  for (const relativeName of bundleFiles) {
+    const name = `Plan-Your-Net-${version}-${relativeName.replaceAll('\\', '/').replaceAll('/', '-')}`;
+    if (assets.some((asset) => asset.name === name))
+      throw new Error(`Duplicate release asset name: ${name}`);
+    const contents = new Uint8Array(await readFile(join(desktopDirectory, relativeName)));
+    await writeFile(join(output, name), contents);
+    assets.push({ name, contents });
+  }
 }
 const sums =
   assets

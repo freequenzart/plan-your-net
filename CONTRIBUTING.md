@@ -4,7 +4,7 @@ Bug reports, accessible UX improvements, translations, documentation, and focuse
 
 ## Development
 
-Use Node.js 22 or newer and npm. Fork or clone [the GitHub repository](https://github.com/freequenzart/plan-your-net), run `npm ci`, then `npm run dev`. Desktop development uses `npm run dev:electron`. Web and desktop share the renderer; avoid adding duplicate business logic to the Electron main process.
+Use Node.js 22 or newer and npm. For desktop development, install Rust 1.94 or newer and the [Tauri platform prerequisites](https://v2.tauri.app/start/prerequisites/). Fork or clone [the GitHub repository](https://github.com/freequenzart/plan-your-net), run `npm ci`, then `npm run dev`. The optional desktop shell uses `npm run dev:tauri`. Web and desktop share the same renderer; keep platform-specific code behind adapters so the web build remains standalone.
 
 Before opening a pull request, run:
 
@@ -17,7 +17,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-For Electron changes, also run `npm run test:electron` on a supported desktop environment. CI tests the Windows desktop build. `npm run format` applies the formatting rules.
+For Tauri changes, also run `npm run test:tauri` on a supported desktop environment. CI compiles the desktop shell on Linux, Windows, and macOS. `npm run format` applies the formatting rules.
 
 ## Changes and tests
 

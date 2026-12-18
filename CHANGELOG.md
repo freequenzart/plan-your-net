@@ -2,6 +2,12 @@
 
 All notable changes are documented here. Versions follow Semantic Versioning.
 
+## Unreleased
+
+### Changed
+
+- Replace the Electron desktop wrapper with an optional Tauri/Rust shell while keeping the static web app independent.
+
 ## 1.3.4 (17.12.2026)
 
 ### Added

@@ -8,11 +8,22 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  build:
-    runs-on: windows-latest
+  build-desktop:
     timeout-minutes: 45
-    env:
-      RELEASE_TAG: ${{ github.ref_name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: windows-x64
+            os: windows-latest
+            bundles: nsis
+          - id: macos
+            os: macos-latest
+            bundles: dmg
+          - id: linux-x64
+            os: ubuntu-latest
+            bundles: deb,appimage
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -21,27 +32,27 @@ jobs:
         with:
           node-version: '22'
           cache: npm
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: 1.94.0
+      - name: Install Linux Tauri prerequisites
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y build-essential curl file libssl-dev libxdo-dev libwebkit2gtk-4.1-dev librsvg2-dev patchelf wget
       - run: npm ci
       - run: npm audit --audit-level=high
-      - run: node scripts/release.mjs --check-version "$env:RELEASE_TAG"
       - run: npm run release:check
       - run: npm run format:check
-      - run: npm run typecheck
       - run: npm test
-      - run: npx playwright install chromium
-      - run: npm run test:e2e
-      - run: npm run test:electron
-      - run: npm run package:electron
-      - run: npm run build
-      - run: npm run release:artifacts
+      - run: npm run test:tauri
+      - run: npm run build:tauri -- --ci --bundles "${{ matrix.bundles }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: release-artifacts
-          path: artifacts/*
+          name: tauri-${{ matrix.id }}
+          path: src-tauri/target/release/bundle/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 7
   draft:
-    needs: build
+    needs: build-desktop
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -50,11 +61,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+          cache: npm
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: release-artifacts
-          path: artifacts
-      - name: Create draft release for manual review
+          pattern: tauri-*
+          path: desktop-assets
+          merge-multiple: true
+      - run: npm ci
+      - run: node scripts/release.mjs --check-version "$RELEASE_TAG"
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+      - run: npm run release:check
+      - run: npm run build
+      - run: node scripts/release.mjs --desktop-assets desktop-assets
+      - name: Create draft GitHub release for manual review
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.ref_name }}

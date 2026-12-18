@@ -1,6 +1,7 @@
 import * as NetworkModel from '../domain/model';
 import { customDeviceIcons } from '../domain/catalog';
 import type { CustomDeviceType, MapDocument } from '../domain/types';
+import { saveDesktopTextFile } from './desktop-files';
 
 export function serializeCustomDeviceType(type: CustomDeviceType): string {
   return JSON.stringify(
@@ -49,7 +50,15 @@ export function csvCell(value: string | number): string {
   return `"${(formulaLike ? `'${text}` : text).replaceAll('"', '""')}"`;
 }
 
-export function downloadFile(name: string, contents: string, format: 'json' | 'svg' | 'csv'): void {
+export async function downloadFile(
+  name: string,
+  contents: string,
+  format: 'json' | 'svg' | 'csv',
+): Promise<boolean> {
+  const filename = `${name.replace(/[^\p{L}\p{N}_-]/gu, '-').slice(0, 80) || 'plan-your-net'}.${format}`;
+  const desktopPath = await saveDesktopTextFile(null, filename, contents, format);
+  if (desktopPath !== undefined) return desktopPath !== null;
+
   const blob = new Blob([contents], {
     type:
       format === 'svg'
@@ -61,9 +70,10 @@ export function downloadFile(name: string, contents: string, format: 'json' | 's
   const url = URL.createObjectURL(blob),
     anchor = document.createElement('a');
   anchor.href = url;
-  anchor.download = `${name.replace(/[^\p{L}\p{N}_-]/gu, '-').slice(0, 80) || 'plan-your-net'}.${format}`;
+  anchor.download = filename;
   anchor.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return true;
 }
 
 export function parseDocument(contents: string, svg: boolean): MapDocument {
